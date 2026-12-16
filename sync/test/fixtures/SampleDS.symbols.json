@@ -1,0 +1,846 @@
+{
+  "metadata": {
+    "formatVersion": {
+      "major": 0,
+      "minor": 6,
+      "patch": 0
+    },
+    "generator": "hand-written fixture in the shape of swift-symbolgraph-extract output"
+  },
+  "module": {
+    "name": "SampleDS",
+    "platform": {}
+  },
+  "symbols": [
+    {
+      "kind": {
+        "identifier": "swift.struct",
+        "displayName": "swift.struct"
+      },
+      "identifier": {
+        "precise": "s:8SampleDS9SampleTagV",
+        "interfaceLanguage": "swift"
+      },
+      "pathComponents": [
+        "SampleTag"
+      ],
+      "names": {
+        "title": "SampleTag"
+      },
+      "accessLevel": "public"
+    },
+    {
+      "kind": {
+        "identifier": "swift.enum",
+        "displayName": "swift.enum"
+      },
+      "identifier": {
+        "precise": "s:8SampleDS9SampleTagV11SchemeValueO",
+        "interfaceLanguage": "swift"
+      },
+      "pathComponents": [
+        "SampleTag",
+        "SchemeValue"
+      ],
+      "names": {
+        "title": "SampleTag.SchemeValue"
+      },
+      "accessLevel": "public"
+    },
+    {
+      "kind": {
+        "identifier": "swift.enum.case",
+        "displayName": "swift.enum.case"
+      },
+      "identifier": {
+        "precise": "s:8SampleDS9SampleTagV11SchemeValueObrand",
+        "interfaceLanguage": "swift"
+      },
+      "pathComponents": [
+        "SampleTag",
+        "SchemeValue",
+        "brand"
+      ],
+      "names": {
+        "title": "SampleTag.SchemeValue.brand"
+      },
+      "accessLevel": "public"
+    },
+    {
+      "kind": {
+        "identifier": "swift.enum.case",
+        "displayName": "swift.enum.case"
+      },
+      "identifier": {
+        "precise": "s:8SampleDS9SampleTagV11SchemeValueOneutral",
+        "interfaceLanguage": "swift"
+      },
+      "pathComponents": [
+        "SampleTag",
+        "SchemeValue",
+        "neutral"
+      ],
+      "names": {
+        "title": "SampleTag.SchemeValue.neutral"
+      },
+      "accessLevel": "public"
+    },
+    {
+      "kind": {
+        "identifier": "swift.enum.case",
+        "displayName": "swift.enum.case"
+      },
+      "identifier": {
+        "precise": "s:8SampleDS9SampleTagV11SchemeValueOpositive",
+        "interfaceLanguage": "swift"
+      },
+      "pathComponents": [
+        "SampleTag",
+        "SchemeValue",
+        "positive"
+      ],
+      "names": {
+        "title": "SampleTag.SchemeValue.positive"
+      },
+      "accessLevel": "public"
+    },
+    {
+      "kind": {
+        "identifier": "swift.enum.case",
+        "displayName": "swift.enum.case"
+      },
+      "identifier": {
+        "precise": "s:8SampleDS9SampleTagV11SchemeValueOdanger",
+        "interfaceLanguage": "swift"
+      },
+      "pathComponents": [
+        "SampleTag",
+        "SchemeValue",
+        "danger"
+      ],
+      "names": {
+        "title": "SampleTag.SchemeValue.danger"
+      },
+      "accessLevel": "public"
+    },
+    {
+      "kind": {
+        "identifier": "swift.enum.case",
+        "displayName": "swift.enum.case"
+      },
+      "identifier": {
+        "precise": "s:8SampleDS9SampleTagV11SchemeValueOwarning",
+        "interfaceLanguage": "swift"
+      },
+      "pathComponents": [
+        "SampleTag",
+        "SchemeValue",
+        "warning"
+      ],
+      "names": {
+        "title": "SampleTag.SchemeValue.warning"
+      },
+      "accessLevel": "public"
+    },
+    {
+      "kind": {
+        "identifier": "swift.typealias",
+        "displayName": "swift.typealias"
+      },
+      "identifier": {
+        "precise": "s:8SampleDS9SampleTagV10StateValuea",
+        "interfaceLanguage": "swift"
+      },
+      "pathComponents": [
+        "SampleTag",
+        "StateValue"
+      ],
+      "names": {
+        "title": "SampleTag.StateValue"
+      },
+      "accessLevel": "public",
+      "declarationFragments": [
+        {
+          "kind": "keyword",
+          "spelling": "typealias"
+        },
+        {
+          "kind": "text",
+          "spelling": " "
+        },
+        {
+          "kind": "identifier",
+          "spelling": "StateValue"
+        },
+        {
+          "kind": "text",
+          "spelling": " = "
+        },
+        {
+          "kind": "typeIdentifier",
+          "spelling": "TagState",
+          "preciseIdentifier": "s:8SampleDS8TagStateO"
+        }
+      ]
+    },
+    {
+      "kind": {
+        "identifier": "swift.enum",
+        "displayName": "swift.enum"
+      },
+      "identifier": {
+        "precise": "s:8SampleDS8TagStateO",
+        "interfaceLanguage": "swift"
+      },
+      "pathComponents": [
+        "TagState"
+      ],
+      "names": {
+        "title": "TagState"
+      },
+      "accessLevel": "public"
+    },
+    {
+      "kind": {
+        "identifier": "swift.enum.case",
+        "displayName": "swift.enum.case"
+      },
+      "identifier": {
+        "precise": "s:8SampleDS8TagStateO7defaultyA2CmF",
+        "interfaceLanguage": "swift"
+      },
+      "pathComponents": [
+        "TagState",
+        "default"
+      ],
+      "names": {
+        "title": "TagState.default"
+      },
+      "accessLevel": "public"
+    },
+    {
+      "kind": {
+        "identifier": "swift.enum.case",
+        "displayName": "swift.enum.case"
+      },
+      "identifier": {
+        "precise": "s:8SampleDS8TagStateO5hoveryA2CmF",
+        "interfaceLanguage": "swift"
+      },
+      "pathComponents": [
+        "TagState",
+        "hover"
+      ],
+      "names": {
+        "title": "TagState.hover"
+      },
+      "accessLevel": "public"
+    },
+    {
+      "kind": {
+        "identifier": "swift.enum",
+        "displayName": "swift.enum"
+      },
+      "identifier": {
+        "precise": "s:8SampleDS9SampleTagV12VariantValueO",
+        "interfaceLanguage": "swift"
+      },
+      "pathComponents": [
+        "SampleTag",
+        "VariantValue"
+      ],
+      "names": {
+        "title": "SampleTag.VariantValue"
+      },
+      "accessLevel": "public"
+    },
+    {
+      "kind": {
+        "identifier": "swift.enum.case",
+        "displayName": "swift.enum.case"
+      },
+      "identifier": {
+        "precise": "s:8SampleDS9SampleTagV12VariantValueO7primary",
+        "interfaceLanguage": "swift"
+      },
+      "pathComponents": [
+        "SampleTag",
+        "VariantValue",
+        "primary"
+      ],
+      "names": {
+        "title": "SampleTag.VariantValue.primary"
+      },
+      "accessLevel": "public"
+    },
+    {
+      "kind": {
+        "identifier": "swift.enum.case",
+        "displayName": "swift.enum.case"
+      },
+      "identifier": {
+        "precise": "s:8SampleDS9SampleTagV12VariantValueO9secondary",
+        "interfaceLanguage": "swift"
+      },
+      "pathComponents": [
+        "SampleTag",
+        "VariantValue",
+        "secondary"
+      ],
+      "names": {
+        "title": "SampleTag.VariantValue.secondary"
+      },
+      "accessLevel": "public"
+    },
+    {
+      "kind": {
+        "identifier": "swift.enum.case",
+        "displayName": "swift.enum.case"
+      },
+      "identifier": {
+        "precise": "s:8SampleDS9SampleTagV12VariantValueO6customyA2ESScAEmF",
+        "interfaceLanguage": "swift"
+      },
+      "pathComponents": [
+        "SampleTag",
+        "VariantValue",
+        "custom(_:)"
+      ],
+      "names": {
+        "title": "SampleTag.VariantValue.custom(_:)"
+      },
+      "accessLevel": "public"
+    },
+    {
+      "kind": {
+        "identifier": "swift.init",
+        "displayName": "swift.init"
+      },
+      "identifier": {
+        "precise": "s:8SampleDS9SampleTagV9removable5label6scheme5state7variant8children11textContent6actionACSb_SSAC11SchemeValueOAC0hI0OAC07VariantJ0O7SwiftUI7AnyViewVSaySSGyyctcfc",
+        "interfaceLanguage": "swift"
+      },
+      "pathComponents": [
+        "SampleTag",
+        "init(removable:label:scheme:state:variant:children:textContent:action:)"
+      ],
+      "names": {
+        "title": "SampleTag.init(removable:label:scheme:state:variant:children:textContent:action:)"
+      },
+      "accessLevel": "public",
+      "functionSignature": {
+        "parameters": [
+          {
+            "name": "removable",
+            "declarationFragments": [
+              {
+                "kind": "identifier",
+                "spelling": "removable"
+              },
+              {
+                "kind": "text",
+                "spelling": ": "
+              },
+              {
+                "kind": "typeIdentifier",
+                "spelling": "Bool",
+                "preciseIdentifier": "s:Sb"
+              }
+            ]
+          },
+          {
+            "name": "label",
+            "declarationFragments": [
+              {
+                "kind": "identifier",
+                "spelling": "label"
+              },
+              {
+                "kind": "text",
+                "spelling": ": "
+              },
+              {
+                "kind": "typeIdentifier",
+                "spelling": "String",
+                "preciseIdentifier": "s:SS"
+              }
+            ]
+          },
+          {
+            "name": "scheme",
+            "internalName": "s",
+            "declarationFragments": [
+              {
+                "kind": "identifier",
+                "spelling": "s"
+              },
+              {
+                "kind": "text",
+                "spelling": ": "
+              },
+              {
+                "kind": "typeIdentifier",
+                "spelling": "SchemeValue",
+                "preciseIdentifier": "s:8SampleDS9SampleTagV11SchemeValueO"
+              }
+            ]
+          },
+          {
+            "name": "state",
+            "declarationFragments": [
+              {
+                "kind": "identifier",
+                "spelling": "state"
+              },
+              {
+                "kind": "text",
+                "spelling": ": "
+              },
+              {
+                "kind": "typeIdentifier",
+                "spelling": "StateValue",
+                "preciseIdentifier": "s:8SampleDS9SampleTagV10StateValuea"
+              },
+              {
+                "kind": "text",
+                "spelling": "?"
+              }
+            ]
+          },
+          {
+            "name": "variant",
+            "declarationFragments": [
+              {
+                "kind": "identifier",
+                "spelling": "variant"
+              },
+              {
+                "kind": "text",
+                "spelling": ": "
+              },
+              {
+                "kind": "typeIdentifier",
+                "spelling": "SampleTag",
+                "preciseIdentifier": "s:8SampleDS9SampleTagV"
+              },
+              {
+                "kind": "text",
+                "spelling": "."
+              },
+              {
+                "kind": "typeIdentifier",
+                "spelling": "VariantValue",
+                "preciseIdentifier": "s:8SampleDS9SampleTagV12VariantValueO"
+              }
+            ]
+          },
+          {
+            "name": "children",
+            "declarationFragments": [
+              {
+                "kind": "identifier",
+                "spelling": "children"
+              },
+              {
+                "kind": "text",
+                "spelling": ": "
+              },
+              {
+                "kind": "typeIdentifier",
+                "spelling": "AnyView",
+                "preciseIdentifier": "s:7SwiftUI7AnyViewV"
+              }
+            ]
+          },
+          {
+            "name": "textContent",
+            "declarationFragments": [
+              {
+                "kind": "identifier",
+                "spelling": "textContent"
+              },
+              {
+                "kind": "text",
+                "spelling": ": ["
+              },
+              {
+                "kind": "typeIdentifier",
+                "spelling": "String",
+                "preciseIdentifier": "s:SS"
+              },
+              {
+                "kind": "text",
+                "spelling": "]"
+              }
+            ]
+          },
+          {
+            "name": "action",
+            "declarationFragments": [
+              {
+                "kind": "identifier",
+                "spelling": "action"
+              },
+              {
+                "kind": "text",
+                "spelling": ": "
+              },
+              {
+                "kind": "attribute",
+                "spelling": "@escaping"
+              },
+              {
+                "kind": "text",
+                "spelling": " () -> "
+              },
+              {
+                "kind": "typeIdentifier",
+                "spelling": "Void",
+                "preciseIdentifier": "s:s4Voida"
+              }
+            ]
+          }
+        ]
+      },
+      "declarationFragments": [
+        {
+          "kind": "keyword",
+          "spelling": "init"
+        },
+        {
+          "kind": "text",
+          "spelling": "("
+        },
+        {
+          "kind": "externalParam",
+          "spelling": "removable"
+        },
+        {
+          "kind": "text",
+          "spelling": ": "
+        },
+        {
+          "kind": "typeIdentifier",
+          "spelling": "Bool",
+          "preciseIdentifier": "s:Sb"
+        },
+        {
+          "kind": "text",
+          "spelling": " = true, "
+        },
+        {
+          "kind": "externalParam",
+          "spelling": "label"
+        },
+        {
+          "kind": "text",
+          "spelling": ": "
+        },
+        {
+          "kind": "typeIdentifier",
+          "spelling": "String",
+          "preciseIdentifier": "s:SS"
+        },
+        {
+          "kind": "text",
+          "spelling": ", "
+        },
+        {
+          "kind": "externalParam",
+          "spelling": "scheme"
+        },
+        {
+          "kind": "text",
+          "spelling": " "
+        },
+        {
+          "kind": "internalParam",
+          "spelling": "s"
+        },
+        {
+          "kind": "text",
+          "spelling": ": "
+        },
+        {
+          "kind": "typeIdentifier",
+          "spelling": "SchemeValue",
+          "preciseIdentifier": "s:8SampleDS9SampleTagV11SchemeValueO"
+        },
+        {
+          "kind": "text",
+          "spelling": " = .brand, "
+        },
+        {
+          "kind": "externalParam",
+          "spelling": "state"
+        },
+        {
+          "kind": "text",
+          "spelling": ": "
+        },
+        {
+          "kind": "typeIdentifier",
+          "spelling": "StateValue",
+          "preciseIdentifier": "s:8SampleDS9SampleTagV10StateValuea"
+        },
+        {
+          "kind": "text",
+          "spelling": "? = nil, "
+        },
+        {
+          "kind": "externalParam",
+          "spelling": "variant"
+        },
+        {
+          "kind": "text",
+          "spelling": ": "
+        },
+        {
+          "kind": "typeIdentifier",
+          "spelling": "SampleTag",
+          "preciseIdentifier": "s:8SampleDS9SampleTagV"
+        },
+        {
+          "kind": "text",
+          "spelling": "."
+        },
+        {
+          "kind": "typeIdentifier",
+          "spelling": "VariantValue",
+          "preciseIdentifier": "s:8SampleDS9SampleTagV12VariantValueO"
+        },
+        {
+          "kind": "text",
+          "spelling": " = .primary, "
+        },
+        {
+          "kind": "externalParam",
+          "spelling": "children"
+        },
+        {
+          "kind": "text",
+          "spelling": ": "
+        },
+        {
+          "kind": "typeIdentifier",
+          "spelling": "AnyView",
+          "preciseIdentifier": "s:7SwiftUI7AnyViewV"
+        },
+        {
+          "kind": "text",
+          "spelling": " = AnyView(EmptyView()), "
+        },
+        {
+          "kind": "externalParam",
+          "spelling": "textContent"
+        },
+        {
+          "kind": "text",
+          "spelling": ": ["
+        },
+        {
+          "kind": "typeIdentifier",
+          "spelling": "String",
+          "preciseIdentifier": "s:SS"
+        },
+        {
+          "kind": "text",
+          "spelling": "] = [], "
+        },
+        {
+          "kind": "externalParam",
+          "spelling": "action"
+        },
+        {
+          "kind": "text",
+          "spelling": ": "
+        },
+        {
+          "kind": "attribute",
+          "spelling": "@escaping "
+        },
+        {
+          "kind": "text",
+          "spelling": "() -> "
+        },
+        {
+          "kind": "typeIdentifier",
+          "spelling": "Void",
+          "preciseIdentifier": "s:s4Voida"
+        },
+        {
+          "kind": "text",
+          "spelling": " = {})"
+        }
+      ]
+    },
+    {
+      "kind": {
+        "identifier": "swift.init",
+        "displayName": "swift.init"
+      },
+      "identifier": {
+        "precise": "s:8SampleDS9SampleTagV_4sizeACSS_SitcfC",
+        "interfaceLanguage": "swift"
+      },
+      "pathComponents": [
+        "SampleTag",
+        "init(_:size:)"
+      ],
+      "names": {
+        "title": "SampleTag.init(_:size:)"
+      },
+      "accessLevel": "public",
+      "functionSignature": {
+        "parameters": [
+          {
+            "name": "label",
+            "declarationFragments": [
+              {
+                "kind": "identifier",
+                "spelling": "label"
+              },
+              {
+                "kind": "text",
+                "spelling": ": "
+              },
+              {
+                "kind": "typeIdentifier",
+                "spelling": "String",
+                "preciseIdentifier": "s:SS"
+              }
+            ]
+          },
+          {
+            "name": "size",
+            "declarationFragments": [
+              {
+                "kind": "identifier",
+                "spelling": "size"
+              },
+              {
+                "kind": "text",
+                "spelling": ": "
+              },
+              {
+                "kind": "typeIdentifier",
+                "spelling": "Int",
+                "preciseIdentifier": "s:Si"
+              }
+            ]
+          }
+        ]
+      },
+      "declarationFragments": [
+        {
+          "kind": "keyword",
+          "spelling": "init"
+        },
+        {
+          "kind": "text",
+          "spelling": "("
+        },
+        {
+          "kind": "externalParam",
+          "spelling": "_"
+        },
+        {
+          "kind": "text",
+          "spelling": " "
+        },
+        {
+          "kind": "internalParam",
+          "spelling": "label"
+        },
+        {
+          "kind": "text",
+          "spelling": ": "
+        },
+        {
+          "kind": "typeIdentifier",
+          "spelling": "String",
+          "preciseIdentifier": "s:SS"
+        },
+        {
+          "kind": "text",
+          "spelling": ", "
+        },
+        {
+          "kind": "externalParam",
+          "spelling": "size"
+        },
+        {
+          "kind": "text",
+          "spelling": ": "
+        },
+        {
+          "kind": "typeIdentifier",
+          "spelling": "Int",
+          "preciseIdentifier": "s:Si"
+        },
+        {
+          "kind": "text",
+          "spelling": " = 1)"
+        }
+      ]
+    },
+    {
+      "kind": {
+        "identifier": "swift.struct",
+        "displayName": "swift.struct"
+      },
+      "identifier": {
+        "precise": "s:8SampleDS10SampleChipV",
+        "interfaceLanguage": "swift"
+      },
+      "pathComponents": [
+        "SampleChip"
+      ],
+      "names": {
+        "title": "SampleChip"
+      },
+      "accessLevel": "public"
+    },
+    {
+      "kind": {
+        "identifier": "swift.typealias",
+        "displayName": "swift.typealias"
+      },
+      "identifier": {
+        "precise": "s:8SampleDS11SampleBadgea",
+        "interfaceLanguage": "swift"
+      },
+      "pathComponents": [
+        "SampleBadge"
+      ],
+      "names": {
+        "title": "SampleBadge"
+      },
+      "accessLevel": "public",
+      "declarationFragments": [
+        {
+          "kind": "keyword",
+          "spelling": "typealias"
+        },
+        {
+          "kind": "text",
+          "spelling": " "
+        },
+        {
+          "kind": "identifier",
+          "spelling": "SampleBadge"
+        },
+        {
+          "kind": "text",
+          "spelling": " = "
+        },
+        {
+          "kind": "typeIdentifier",
+          "spelling": "SampleTag",
+          "preciseIdentifier": "s:8SampleDS9SampleTagV"
+        }
+      ]
+    }
+  ],
+  "relationships": []
+}

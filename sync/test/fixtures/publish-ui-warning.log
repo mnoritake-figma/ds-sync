@@ -1,0 +1,11 @@
+Using label "React"
+Successfully uploaded to Figma, for React:
+-> Tooltip https://www.figma.com/design/SampleFileKey000000000?node-id=47-931
+-> Search https://www.figma.com/design/SampleFileKey000000000?node-id=46-466
+Warning: 5 node(s) already have UI-created Code Connect mappings in Figma for label "React":
+-> TextareaField https://www.figma.com/design/SampleFileKey000000000?node-id=46-533
+-> SwitchField https://www.figma.com/design/SampleFileKey000000000?node-id=46-508
+-> SliderField https://www.figma.com/design/SampleFileKey000000000?node-id=46-483
+-> IconButton https://www.figma.com/design/SampleFileKey000000000?node-id=45-133
+-> IconActivity https://www.figma.com/design/SampleFileKey000000000?node-id=45-683
+Re-run with --force to overwrite the existing UI-created mappings with your Code Connect files.

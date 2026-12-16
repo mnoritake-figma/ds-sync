@@ -1,0 +1,21 @@
+{
+  "$comment": "許容リストの書き方をひと通り含む例（テストが誤りなく読めることを確かめる）。部品と理由は架空のもの。",
+  "Tag": {
+    "State": "Hover・Pressed は実行時の状態で表すため",
+    "Density": { "reason": "密度はテーマで切り替えるため" },
+    "$code": {
+      "testID": "テスト用の ID",
+      "accessibilityHint": { "category": "code-only", "reason": "読み上げの補足。Figma の部品には無い" },
+      "size": { "category": "pending-figma", "reason": "Figma に Size がまだ無い", "figmaProperty": "Size" },
+      "tone": { "category": "pending-figma", "reason": "Figma の Scheme と揃える予定" }
+    },
+    "$roots": { "Chip": "ラベルが無いときは Chip だけを出すため" }
+  },
+  "Button": {
+    "$code": { "href": { "category": "code-only", "reason": "リンクとして使うときの URL" } },
+    "$renamed": "Primary Button"
+  },
+  "3:12": {
+    "Icon Position": "ノード ID をキーにした例"
+  }
+}

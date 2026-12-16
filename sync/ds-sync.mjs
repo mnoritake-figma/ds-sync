@@ -1,0 +1,63 @@
+#!/usr/bin/env node
+// ds-sync: deterministic drift check between the Figma library and the Code Connect templates
+// of the repositories listed in platforms.json. See README.md.
+//   node sync/ds-sync.mjs <doctor|run|poll|snapshot|check|pr-check|parse-check|notion|issues> [options]
+// This file only parses the command, checks what a command cannot go without, and loads the
+// command: the checker itself (lib/commands.mjs) needs the npm dependencies, doctor does not.
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { loadConfig } from "./lib/config.mjs";
+
+export { baselineRef, readBaseline } from "./lib/baseline.mjs";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const COMMANDS = ["doctor", "run", "poll", "snapshot", "check", "pr-check", "parse-check", "notion", "issues"];
+
+async function main() {
+  const args = process.argv.slice(2);
+  const command = args[0];
+  if (!COMMANDS.includes(command)) {
+    console.error(`usage: ds-sync <${COMMANDS.join("|")}> [options]`);
+    return 2;
+  }
+  const { doctor, formatDoctor, missingDependencies, preflight } = await import("./lib/doctor.mjs");
+  if (command === "doctor") {
+    const result = await doctor({ syncDir: here, hubRoot: path.resolve(here, ".."), args, offline: args.includes("--offline") });
+    console.log(formatDoctor(result));
+    return result.failed ? 1 : 0;
+  }
+  // What a command cannot go without: settings, dependencies (and for run, the Figma token).
+  const problems = command === "run" ? preflight({ syncDir: here }) : [];
+  if (command !== "run") {
+    try {
+      loadConfig();
+    } catch (e) {
+      problems.push(e.message);
+    }
+    const missing = missingDependencies(here);
+    if (missing.length) problems.push(`依存が入っていません（${missing.join("・")}）。npm ci --prefix sync --ignore-scripts を実行してください。`);
+  }
+  if (problems.length) {
+    for (const p of problems) console.error(`::error::${p}`);
+    console.error("（node sync/ds-sync.mjs doctor で、ほかの項目もまとめて確かめられます）");
+    return 2;
+  }
+  const config = loadConfig();
+  try {
+    if (command === "run") {
+      const { runCommand } = await import("./lib/runner.mjs");
+      return await runCommand({ config, args });
+    }
+    const cmd = await import("./lib/commands.mjs");
+    cmd.init({ config, args });
+    await cmd.commands[command]();
+    return process.exitCode ?? 0;
+  } catch (e) {
+    console.error(`::error::${e.message}`);
+    console.error(e.stack);
+    return 1;
+  }
+}
+
+// Run as a command (not when a test imports baselineRef).
+if (path.resolve(process.argv[1] ?? "") === fileURLToPath(import.meta.url)) process.exit(await main());

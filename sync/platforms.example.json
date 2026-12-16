@@ -1,0 +1,35 @@
+{
+  "$comment": "ひな形。sync/platforms.json にコピーして、<…> をすべて導入先の値に置き換える（残っていると ds-sync は止まる）。使わないプラットフォームは消す。各リポジトリは既定で照合役のルートの .platforms/<id> から読む（sync/scripts/checkout-platforms.mjs がそこに取ってくる）。照合役と同じリポジトリにテンプレートがあるプラットフォームには \"dir\": \".\"（照合役のルートからの場所）を足す。コマンドの --repo <id>=<dir> が最優先。項目の意味は README の 4.1。$ で始まるキーはコメントとして読み飛ばす。",
+  "fileKey": "<Figma のファイルキー（https://www.figma.com/design/<ここ>/… の部分）>",
+  "fileUrl": "https://www.figma.com/design/<Figma のファイルキー>",
+  "skipPages": [
+    "Icons"
+  ],
+  "platforms": [
+    {
+      "id": "react",
+      "name": "React",
+      "repo": "<owner/React のリポジトリ>",
+      "figmaConfig": "figma.config.json",
+      "allowlist": "ds-sync.allow.json",
+      "codeCheck": "typescript"
+    },
+    {
+      "id": "react-native",
+      "name": "React Native",
+      "repo": "<owner/React Native のリポジトリ>",
+      "figmaConfig": "figma.config.json",
+      "allowlist": "ds-sync.allow.json",
+      "codeCheck": "typescript"
+    },
+    {
+      "id": "swift",
+      "name": "SwiftUI",
+      "repo": "<owner/SwiftUI のリポジトリ>",
+      "figmaConfig": "figma.config.json",
+      "allowlist": "ds-sync.allow.json",
+      "codeCheck": "swift-symbolgraph",
+      "symbolGraph": "api/<Swift のモジュール名>.symbols.json"
+    }
+  ]
+}
