@@ -2,6 +2,7 @@
 // snapshot as they are in a commit of a repository where someone keeps the state under git. The
 // default needs none of this: pr-check compares with the state in the work folder.
 import { execFileSync } from "node:child_process";
+import fs from "node:fs";
 import path from "node:path";
 import { readme } from "./config.mjs";
 
@@ -32,7 +33,16 @@ export function baselinePath({ repo, stateDir, given }) {
   if (given) return given.replace(/^\/+|\/+$/g, "");
   const top = toplevel(repo);
   if (top && stateDir) {
-    const rel = path.relative(top, path.resolve(stateDir));
+    // Compare real paths: a folder reached through a symbolic link (e.g. /var → /private/var on
+    // macOS) would otherwise look like it is outside the repository.
+    const real = (p) => {
+      try {
+        return fs.realpathSync(p);
+      } catch {
+        return path.resolve(p);
+      }
+    };
+    const rel = path.relative(real(top), real(stateDir));
     if (rel && !rel.startsWith("..") && !path.isAbsolute(rel)) return rel.split(path.sep).join("/");
   }
   return "state";
