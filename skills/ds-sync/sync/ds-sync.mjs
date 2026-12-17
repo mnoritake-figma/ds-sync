@@ -1,18 +1,20 @@
 #!/usr/bin/env node
 // ds-sync: deterministic drift check between the Figma library and the Code Connect templates
 // of the repositories listed in platforms.json. See README.md.
-//   node <skill folder>/sync/ds-sync.mjs <doctor|run|poll|snapshot|check|pr-check|parse-check|notion|issues> [options]
+//   node <skill folder>/sync/ds-sync.mjs <doctor|run|poll|snapshot|check|pr-check|parse-check|notion|issues|notion-setup> [options]
 // The settings and the state are in the work folder (DS_SYNC_HOME, default ~/ds-sync; lib/config.mjs).
+// Tokens: the environment, else the macOS keychain (scripts/set-tokens.sh; lib/tokens.mjs).
 // This file only parses the command, checks what a command cannot go without, and loads the
 // command: the checker itself (lib/commands.mjs) needs the npm dependencies, doctor does not.
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadConfig } from "./lib/config.mjs";
+import { applyTokens } from "./lib/tokens.mjs";
 
 export { baselineRef, readBaseline } from "./lib/baseline.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const COMMANDS = ["doctor", "run", "poll", "snapshot", "check", "pr-check", "parse-check", "notion", "issues"];
+const COMMANDS = ["doctor", "run", "poll", "snapshot", "check", "pr-check", "parse-check", "notion", "issues", "notion-setup"];
 
 async function main() {
   const args = process.argv.slice(2);
@@ -27,6 +29,8 @@ async function main() {
     console.log(formatDoctor(result));
     return result.failed ? 1 : 0;
   }
+  // Every command reads the tokens from the environment; fill in the ones saved in the keychain.
+  applyTokens(process.env);
   // What a command cannot go without: settings, dependencies (and for run, the Figma token).
   const problems = command === "run" ? preflight({ syncDir: here }) : [];
   if (command !== "run") {
@@ -48,6 +52,11 @@ async function main() {
     if (command === "run") {
       const { runCommand } = await import("./lib/runner.mjs");
       return await runCommand({ config, args });
+    }
+    if (command === "notion-setup") {
+      const { notionSetup } = await import("./lib/notion-setup.mjs");
+      await notionSetup({ config, args });
+      return 0;
     }
     const cmd = await import("./lib/commands.mjs");
     cmd.init({ config, args });

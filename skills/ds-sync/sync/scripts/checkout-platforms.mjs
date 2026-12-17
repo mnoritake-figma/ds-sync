@@ -13,12 +13,15 @@
 //
 // 出力：標準出力の最後の行に "--repo <id>=<dir> ..."（ds-sync.mjs にそのまま渡せる。既定の場所なら省いてもよい）。
 //       取ってきたリポジトリの一覧は標準エラーに出す（CI の補足は README の 15）。
-// 認証：CHECKOUT_TOKEN（他の private リポジトリを読めるトークン）か GITHUB_TOKEN。無ければ git の設定（手元の認証）のまま。
+// 認証：CHECKOUT_TOKEN（他の private リポジトリを読めるトークン。環境変数か、set-tokens.sh で保存したキーチェーン）か
+//       GITHUB_TOKEN。無ければ git の設定（手元の認証）のまま。
 import fs from "node:fs";
 import path from "node:path";
 import { checkoutPlatforms, fetchable } from "../lib/checkout.mjs";
 import { expandHome, loadConfig, platformsDirOf } from "../lib/config.mjs";
+import { applyTokens } from "../lib/tokens.mjs";
 
+applyTokens(process.env); // CHECKOUT_TOKEN from the keychain when it is not in the environment
 let config;
 try {
   config = loadConfig();

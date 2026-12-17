@@ -51,11 +51,37 @@ export function rowFor({ id, config, report, snapshot }) {
 }
 
 /**
- * The columns are described in README 9.3; the database must exist with them (this only writes rows).
- * `snapshot`: the Figma snapshot of the same run (ds-sync.mjs passes figma-snapshot.json of the state folder).
+ * The columns of the database (README 9.3), as Notion property schemas: every column syncNotion writes
+ * below, one status select per platform (the four STATUS values), and 担当・メモ for people (never
+ * written by ds-sync). `notion-setup` creates the database from this; test/notion-setup.mjs checks that
+ * what syncNotion writes matches it, name by name and type by type.
  */
-export async function syncNotion({ config, report, snapshot }) {
-  const dataSource = process.env.NOTION_DATA_SOURCE_ID;
+export function notionColumns(config) {
+  const column = (type, settings = {}) => ({ type, [type]: settings });
+  return {
+    名前: column("title"),
+    "Node ID": column("rich_text"),
+    Figma: column("url"),
+    ...Object.fromEntries(config.platforms.map((p) => [p.name, column("select", { options: Object.values(STATUS).map((name) => ({ name })) })])),
+    差分の内容: column("rich_text"),
+    許容した差分: column("rich_text"),
+    最終確認: column("date"),
+    同期キー: column("rich_text"),
+    担当: column("people"),
+    メモ: column("rich_text"),
+  };
+}
+/** The columns people fill in; ds-sync creates them but never writes them. */
+export const HUMAN_COLUMNS = ["担当", "メモ"];
+
+/**
+ * The columns are described in README 9.3; the database must exist with them (this only writes rows;
+ * `notion-setup` creates it). `snapshot`: the Figma snapshot of the same run (ds-sync.mjs passes
+ * figma-snapshot.json of the state folder). `dataSourceId`: NOTION_DATA_SOURCE_ID or platforms.json's
+ * notion.dataSourceId (lib/config.mjs notionDataSourceId).
+ */
+export async function syncNotion({ config, report, snapshot, dataSourceId = process.env.NOTION_DATA_SOURCE_ID }) {
+  const dataSource = dataSourceId;
   if (!process.env.NOTION_TOKEN || !dataSource) {
     console.log("::notice::NOTION_TOKEN か NOTION_DATA_SOURCE_ID が無いので Notion への書き出しを飛ばします。");
     return null;

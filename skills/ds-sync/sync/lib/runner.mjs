@@ -14,7 +14,7 @@ import path from "node:path";
 import { describeIssues, regressions, STATUS } from "./check.mjs";
 import { checkoutPlatforms, fetchable, gitRunner, localHead, needsFetch, remoteHead } from "./checkout.mjs";
 import * as cmd from "./commands.mjs";
-import { platformDirs, platformsDirOf } from "./config.mjs";
+import { notionDataSourceId, platformDirs, platformsDirOf } from "./config.mjs";
 import { fetchPublished, publishIndex } from "./figma.mjs";
 
 /**
@@ -112,10 +112,10 @@ export async function runCommand({ config, args = [], env = process.env, git = g
   const report = cmd.checkCommand();
   let notion;
   if (flag("no-notion")) notion = { written: false, reason: "--no-notion" };
-  else if (!env.NOTION_TOKEN || !env.NOTION_DATA_SOURCE_ID) notion = { written: false, reason: "NOTION_TOKEN か NOTION_DATA_SOURCE_ID が無い" };
+  else if (!env.NOTION_TOKEN || !notionDataSourceId(config, env)) notion = { written: false, reason: "NOTION_TOKEN か、データソースの ID（platforms.json の notion.dataSourceId か NOTION_DATA_SOURCE_ID）が無い" };
   else {
     const { syncNotion } = await import("./notion.mjs");
-    notion = { written: true, ...(await syncNotion({ config, report, snapshot })) };
+    notion = { written: true, ...(await syncNotion({ config, report, snapshot, dataSourceId: notionDataSourceId(config, env) })) };
   }
 
   // 4. summary

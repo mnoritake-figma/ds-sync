@@ -33,7 +33,7 @@
 | 出し先 | 使う / 使わない | 値 |
 |---|---|---|
 | `run` の要約（標準出力。スキルが報告にする） | 使う | `<報告をどこに渡すか>` |
-| Notion のデータソース | `<使う / 使わない>` | データソースの ID（`NOTION_DATA_SOURCE_ID`）。列は README の 9.3 |
+| Notion のデータソース | `<使う / 使わない>` | 親ページ：`<URL>`。データソースの ID は `notion-setup` が `platforms.json` の `notion.dataSourceId` に書く。列は README の 9.3 |
 | GitHub Issue | `<使う / 使わない>` | `node <スキルのフォルダ>/sync/ds-sync.mjs issues` を手順に入れる。起票先：`<各リポジトリ>`。ラベル `ds-sync` |
 | LLM の仕分け（任意） | `<使う / 使わない>` | 判定には影響させない |
 
@@ -47,12 +47,12 @@
 
 ## 5. 環境変数（トークン）
 
-すべて、個人に紐づかないもの（組織・プランのトークン、インテグレーション、GitHub App など）を使い、照合を動かす環境の環境変数（シークレットの機能）に置きます。
+すべて、個人に紐づかないもの（組織・プランのトークン、インテグレーション、GitHub App など）を使います。照合を動かす Mac で、人が自分のターミナルで `bash <スキルのフォルダ>/sync/scripts/set-tokens.sh` を実行してキーチェーンに保存するか、環境変数（シークレットの機能）に置きます（README の 9.2）。値はこのファイルに書きません。
 
-| 環境変数 | 中身 | 置く場所 | 状態 |
+| 名前 | 中身 | 置く場所（キーチェーン / 環境変数） | 状態 |
 |---|---|---|---|
 | `FIGMA_TOKEN` | Figma のプランアクセストークン（REST API 用。`file_content:read`・`library_content:read`） | 照合を動かす環境 | `<設定済み / 未設定>` |
-| `NOTION_TOKEN`・`NOTION_DATA_SOURCE_ID` | Notion のインテグレーションとデータソース | 照合を動かす環境（Notion を使うとき） | `<…>` |
+| `NOTION_TOKEN` | Notion の内部インテグレーションのトークン | 照合を動かす環境（Notion を使うとき） | `<…>` |
 | `CHECKOUT_TOKEN`（任意） | private リポジトリの Contents: Read | 照合を動かす環境（git の認証で足りるなら不要） | `<…>` |
 | `DS_SYNC_GITHUB_TOKEN`（任意） | 各リポジトリの Issues: Read and write | 照合を動かす環境（Issue を使うとき） | `<…>` |
 | `FIGMA_ACCESS_TOKEN` | Figma のプランアクセストークン（Figma CLI 用。Code Connect の公開・取り消し） | 公開する人・環境 | `<…>` |

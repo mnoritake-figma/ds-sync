@@ -97,3 +97,11 @@ export function platformDirs(config, { args = [], env = process.env } = {}) {
   for (const [id, dir] of Object.entries(given)) dirs[id] ??= dir;
   return dirs;
 }
+
+/**
+ * The Notion data source to write to: NOTION_DATA_SOURCE_ID, else "notion": { "dataSourceId" } in
+ * platforms.json (written by `ds-sync.mjs notion-setup`; an ID, not a secret). null when neither.
+ */
+export function notionDataSourceId(config, env = process.env) {
+  return env.NOTION_DATA_SOURCE_ID || config?.notion?.dataSourceId || null;
+}

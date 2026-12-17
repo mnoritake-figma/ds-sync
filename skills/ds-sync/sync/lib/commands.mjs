@@ -4,7 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { baselinePath, baselineRef, readBaseline } from "./baseline.mjs";
 import { checkPlatform, describeIssue, describeIssues, regressions, STATUS } from "./check.mjs";
-import { expandHome, homeDir, platformDirs, stateDirOf } from "./config.mjs";
+import { expandHome, homeDir, notionDataSourceId, platformDirs, stateDirOf } from "./config.mjs";
 import { carryRenames, diffSnapshots, fetchPublished, fetchSnapshot, publishIndex, SNAPSHOT_FORMAT, snapshotFromCaptures } from "./figma.mjs";
 import { checkParsed } from "./parse-check.mjs";
 import { buildManifest, collectTemplates } from "./templates.mjs";
@@ -233,7 +233,7 @@ export const commands = {
   snapshot: snapshotCommand,
   check: checkCommand,
   "pr-check": prCheckCommand,
-  notion: async () => (await import("./notion.mjs")).syncNotion({ config, report: savedReport(), snapshot: readJson(snapshotPath) }),
+  notion: async () => (await import("./notion.mjs")).syncNotion({ config, report: savedReport(), snapshot: readJson(snapshotPath), dataSourceId: notionDataSourceId(config) }),
   issues: async () => (await import("./issues.mjs")).syncIssues({ config, report: savedReport(), only: opt("platform") }),
 };
 

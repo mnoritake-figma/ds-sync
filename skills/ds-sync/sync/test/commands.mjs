@@ -119,7 +119,7 @@ await scenario("doctor: 届かない（プロキシ・許可リスト）・ト�
   const down = await doctor({ syncDir: sync, env, fetch: async () => Promise.reject(Object.assign(new Error("fetch failed"), { cause: { code: "ENOTFOUND" } })), git: () => "" });
   assert.match(item(down, "Figma の REST API").detail, /届かない（ENOTFOUND）/);
   assert.match(item(down, "Figma の REST API").fix, /api\.figma\.com・api\.notion\.com への通信を許可/);
-  assert.equal(item(down, "NOTION_TOKEN").status, "ng", "片方だけ");
+  assert.equal(item(down, "Notion").status, "ng", "片方だけ");
   const proxy = await doctor({ syncDir: sync, env, fetch: async () => new Response("<html>blocked</html>", { status: 403, headers: { "content-type": "text/html" } }), git: () => "" });
   assert.match(item(proxy, "Figma の REST API").detail, /プロキシか許可リスト/);
   const calls = [];
@@ -248,7 +248,7 @@ await scenario("run: 初回は全部見て記録し、変化が無ければ止�
     assert.match(text, /件数:\n {2}- Fixture: 一致 \d+ \/ 要対応 \d+ \/ 未対応 \d+ \/ Figma から削除 \d+/);
     assert.match(text, /Figma のスナップショット: \d{4}-\d\d-\d\dT/);
     assert.doesNotMatch(text, /前回から増えたずれ（0 件）/, "初回は今あるずれを増えたものとして数える");
-    assert.match(text, /Notion: 書かなかった（NOTION_TOKEN か NOTION_DATA_SOURCE_ID が無い）/);
+    assert.match(text, /Notion: 書かなかった（NOTION_TOKEN か、データソースの ID/);
     assert.deepEqual(fs.readdirSync(stateDir).sort(), ["figma-snapshot.json", "publish-index.json", "report.json", "run-index.json"], "run-summary.json は書かない");
     assert.ok(!text.includes(SECRET), "トークンの値が出ている");
     // 2 回目: 何も変わっていない → 照合しない（Figma は公開の一覧の 2 回だけ）。state のファイルは 1 つも書き換えない
@@ -396,7 +396,7 @@ await scenario("run: 取り直すのは、手元に無い・commit が GitHub �
   }
 });
 
-await scenario("run: Notion の環境変数があれば書き、--no-notion なら書かない", async () => {
+await scenario("run: Notion のトークンとデータソース（環境変数か platforms.json）があれば書き、--no-notion なら書かない", async () => {
   const stateDir = tmp("run-notion");
   const figma = { sizes: ["Small", "Medium", "Large"], updated: "2026-01-01", calls: 0 };
   const notionCalls = [];
@@ -417,6 +417,12 @@ await scenario("run: Notion の環境変数があれば書き、--no-notion な�
     assert.ok(notionCalls.includes("POST /v1/data_sources/ds-1/query"));
     assert.match(text, /Notion: 更新した（追加 \d+/);
     assert.ok(!text.includes(SECRET) && !text.includes(NOTION_SECRET));
+    // データソースの ID は、環境変数が無ければ platforms.json の notion.dataSourceId（notion-setup が書く）
+    notionCalls.length = 0;
+    const withId = { ...config, notion: { dataSourceId: "ds-from-config" } };
+    [, text] = await withEnv({ FIGMA_TOKEN: SECRET, NOTION_TOKEN: NOTION_SECRET, NOTION_DATA_SOURCE_ID: undefined }, () => capture(() => runCommand({ config: withId, args: ["--full"], env: process.env, git, stateDir })));
+    assert.ok(notionCalls.includes("POST /v1/data_sources/ds-from-config/query"), notionCalls.join(","));
+    assert.match(text, /Notion: 更新した/);
   } finally {
     globalThis.fetch = realFetch;
   }

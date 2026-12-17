@@ -4,7 +4,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fetchable, gitRunner, remoteHead } from "./checkout.mjs";
-import { configPath, homeDir, homeSpec, loadConfig, platformDirs, setupHint, stateDirOf } from "./config.mjs";
+import { configPath, homeDir, homeSpec, loadConfig, notionDataSourceId, platformDirs, setupHint, stateDirOf } from "./config.mjs";
+import { readToken, setTokensHint, TOKENS } from "./tokens.mjs";
 
 export const REQUIRED_DEPENDENCIES = ["@figma/code-connect", "typescript", "tree-sitter", "tree-sitter-swift"];
 const NOTION_VERSION = "2025-09-03";
@@ -31,7 +32,7 @@ export function preflight({ syncDir, env = process.env }) {
   }
   const missing = missingDependencies(syncDir);
   if (missing.length) problems.push(`依存が入っていません（${missing.join("・")}）。${installHint(syncDir)} を実行してください。`);
-  if (!env.FIGMA_TOKEN) problems.push("環境変数 FIGMA_TOKEN（Figma の REST API 用のプランアクセストークン）がありません。実行環境の環境変数に設定してください。");
+  if (!env.FIGMA_TOKEN) problems.push(`FIGMA_TOKEN（Figma の REST API 用のプランアクセストークン）がありません（環境変数にも macOS のキーチェーンにも無い）。${setTokensHint()}。`);
   return problems;
 }
 
@@ -59,7 +60,7 @@ async function probe(fetchImpl, url, init) {
  * The checks. `fetch` and `git` can be replaced (tests). `offline`: no network at all (Figma, Notion,
  * git ls-remote). Returns { items: [{ status: "ok" | "ng" | "skip", name, detail, fix?, required }], failed }.
  */
-export async function doctor({ syncDir, args = [], env = process.env, offline = false, fetch: fetchImpl = globalThis.fetch, git = gitRunner(env), nodeVersion = process.versions.node } = {}) {
+export async function doctor({ syncDir, args = [], env = process.env, offline = false, fetch: fetchImpl = globalThis.fetch, git = gitRunner(env), nodeVersion = process.versions.node, keychain, security } = {}) {
   const items = [];
   const add = (status, name, detail, { fix, required = true } = {}) => items.push({ status, name, detail, ...(fix ? { fix } : {}), required });
 
@@ -131,24 +132,35 @@ export async function doctor({ syncDir, args = [], env = process.env, offline = 
     }
   }
 
-  // environment variables (presence only)
-  if (env.FIGMA_TOKEN) add("ok", "FIGMA_TOKEN", "設定あり");
-  else add("ng", "FIGMA_TOKEN", "無い", { fix: "Figma の REST API 用のプランアクセストークン（file_content:read・library_content:read）を実行環境の環境変数に入れる" });
-  const notion = [env.NOTION_TOKEN, env.NOTION_DATA_SOURCE_ID].filter(Boolean).length;
-  if (notion === 2) add("ok", "NOTION_TOKEN・NOTION_DATA_SOURCE_ID", "設定あり");
-  else if (notion === 0) add("skip", "NOTION_TOKEN・NOTION_DATA_SOURCE_ID", "無い（Notion には書かない）", { required: false });
-  else add("ng", "NOTION_TOKEN・NOTION_DATA_SOURCE_ID", `片方だけ設定あり（${env.NOTION_TOKEN ? "NOTION_DATA_SOURCE_ID" : "NOTION_TOKEN"} が無い）`, { fix: "両方を入れるか、両方を外す" });
+  // tokens (presence and where from only: the environment, or the macOS keychain via set-tokens.sh)
+  const tokenOptions = { env, ...(keychain === undefined ? {} : { keychain }), ...(security ? { security } : {}) };
+  const tokens = Object.fromEntries(Object.keys(TOKENS).map((n) => [n, readToken(n, tokenOptions)]));
+  const where = (t) => `設定あり（${t.source}）`;
+  const figma = tokens.FIGMA_TOKEN;
+  if (figma.value) add("ok", "FIGMA_TOKEN", where(figma));
+  else add("ng", "FIGMA_TOKEN", figma.problem ?? "無い（環境変数にもキーチェーンにも無い）", { fix: figma.problem ? "Mac にログインした状態で動かす（キーチェーンが開いている必要がある）" : `${TOKENS.FIGMA_TOKEN.what}を作り、${setTokensHint()}` });
+  const notionToken = tokens.NOTION_TOKEN;
+  const dataSourceId = config ? notionDataSourceId(config, env) : env.NOTION_DATA_SOURCE_ID || null;
+  const idFrom = env.NOTION_DATA_SOURCE_ID ? "NOTION_DATA_SOURCE_ID" : "platforms.json の notion.dataSourceId";
+  const notion = (notionToken.value ? 1 : 0) + (dataSourceId ? 1 : 0);
+  if (notion === 2) add("ok", "Notion", `トークン ${where(notionToken)}・データソース（${idFrom}）`);
+  else if (notion === 0) add("skip", "Notion", `${notionToken.problem ?? "トークンもデータソースも無い"}（Notion には書かない）`, { required: false });
+  else if (!notionToken.value)
+    add("ng", "Notion", `データソースはある（${idFrom}）が、NOTION_TOKEN が${notionToken.problem ? `読めない（${notionToken.problem}）` : "無い"}`, { fix: `インテグレーションのトークンを ${setTokensHint()}` });
+  else add("ng", "Notion", `トークンはある（${notionToken.source}）が、データソースが無い`, { fix: `Notion で親ページを作ってインテグレーションを接続し、node ${path.join(syncDir, "ds-sync.mjs")} notion-setup --parent <親ページの URL> でデータベースを作る（README の 9.3）` });
+  const others = ["CHECKOUT_TOKEN", "DS_SYNC_GITHUB_TOKEN"].map((n) => `${n} ${tokens[n].value ? where(tokens[n]) : "無い"}`);
+  add("ok", "そのほかのトークン（任意）", `${others.join("、")}（CHECKOUT_TOKEN は private のリポジトリで git の認証を使わないとき、DS_SYNC_GITHUB_TOKEN は Issue を使うとき）`, { required: false });
 
   // network
   if (offline) {
     add("skip", "Figma の REST API", "--offline なので確かめない");
     add("skip", "Notion の API", "--offline なので確かめない");
   } else {
-    if (!config || !env.FIGMA_TOKEN) add("skip", "Figma の REST API", "platforms.json か FIGMA_TOKEN が無いので確かめない");
+    if (!config || !figma.value) add("skip", "Figma の REST API", "platforms.json か FIGMA_TOKEN が無いので確かめない");
     else {
       const url = `https://api.figma.com/v1/files/${encodeURIComponent(config.fileKey)}/component_sets`;
-      let r = await probe(fetchImpl, url, { headers: { "X-Figma-Token": env.FIGMA_TOKEN } });
-      if ((r.status === 401 || r.status === 403) && r.jsonLike) r = await probe(fetchImpl, url, { headers: { Authorization: `Bearer ${env.FIGMA_TOKEN}` } });
+      let r = await probe(fetchImpl, url, { headers: { "X-Figma-Token": figma.value } });
+      if ((r.status === 401 || r.status === 403) && r.jsonLike) r = await probe(fetchImpl, url, { headers: { Authorization: `Bearer ${figma.value}` } });
       if (r.ok) add("ok", "Figma の REST API", `届く（公開済みの component set ${r.json?.meta?.component_sets?.length ?? "?"} 件）`);
       else if (r.status === 0) add("ng", "Figma の REST API", `届かない（${r.error}）`, { fix: NETWORK_FIX });
       else if (!r.jsonLike) add("ng", "Figma の REST API", `HTTP ${r.status}（Figma 以外からの応答。プロキシか許可リストで止められている可能性）`, { fix: NETWORK_FIX });
@@ -156,16 +168,16 @@ export async function doctor({ syncDir, args = [], env = process.env, offline = 
       else if (r.status === 404) add("ng", "Figma の REST API", "HTTP 404（ファイルが見つからない）", { fix: "platforms.json の fileKey を確かめる" });
       else add("ng", "Figma の REST API", `HTTP ${r.status} ${r.body}`, { fix: "時間をおいて確かめ直す" });
     }
-    if (notion !== 2) add("skip", "Notion の API", "NOTION_TOKEN・NOTION_DATA_SOURCE_ID が無いので確かめない", { required: false });
+    if (notion !== 2) add("skip", "Notion の API", "NOTION_TOKEN かデータソースが無いので確かめない", { required: false });
     else {
-      const r = await probe(fetchImpl, `https://api.notion.com/v1/data_sources/${encodeURIComponent(env.NOTION_DATA_SOURCE_ID)}`, {
-        headers: { Authorization: `Bearer ${env.NOTION_TOKEN}`, "Notion-Version": NOTION_VERSION },
+      const r = await probe(fetchImpl, `https://api.notion.com/v1/data_sources/${encodeURIComponent(dataSourceId)}`, {
+        headers: { Authorization: `Bearer ${notionToken.value}`, "Notion-Version": NOTION_VERSION },
       });
       if (r.ok) add("ok", "Notion の API", "データソースを読める");
       else if (r.status === 0) add("ng", "Notion の API", `届かない（${r.error}）`, { fix: NETWORK_FIX });
       else if (!r.jsonLike) add("ng", "Notion の API", `HTTP ${r.status}（Notion 以外からの応答。プロキシか許可リストで止められている可能性）`, { fix: NETWORK_FIX });
       else if (r.status === 401) add("ng", "Notion の API", "HTTP 401（トークンが受け付けられない）", { fix: "NOTION_TOKEN（インテグレーションのトークン）を確かめる" });
-      else if (r.status === 404 || r.status === 403) add("ng", "Notion の API", `HTTP ${r.status}（データソースが見えない）`, { fix: "NOTION_DATA_SOURCE_ID がデータベースではなくデータソースの ID か、インテグレーションをデータベースの親ページに接続したかを確かめる（README の 9.3）" });
+      else if (r.status === 404 || r.status === 403) add("ng", "Notion の API", `HTTP ${r.status}（データソースが見えない）`, { fix: "データソースの ID（notion-setup が platforms.json に書いたもの、か NOTION_DATA_SOURCE_ID）がデータベースではなくデータソースの ID か、インテグレーションをデータベースの親ページに接続したかを確かめる（README の 9.3）" });
       else add("ng", "Notion の API", `HTTP ${r.status} ${r.body}`, { fix: "時間をおいて確かめ直す" });
     }
   }
