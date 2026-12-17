@@ -2,8 +2,8 @@
 // its symbol graph (`swift package dump-symbol-graph`, the same data Xcode's documentation and
 // DocC use). Types are resolved by the compiler; this file only looks things up in the JSON.
 //
-// The symbol graph is built on macOS (SwiftUI only exists there) by the Swift repository's CI and
-// committed as e.g. api/<Module>.symbols.json, so this reader itself runs anywhere.
+// The symbol graph is built on macOS (SwiftUI only exists there) with the Swift repository's
+// symbol-graph script and committed as e.g. api/<Module>.symbols.json, so this reader itself runs anywhere.
 import fs from "node:fs";
 import path from "node:path";
 

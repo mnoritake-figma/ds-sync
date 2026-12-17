@@ -77,7 +77,7 @@ export async function doctor({ syncDir, hubRoot, args = [], env = process.env, o
     if (missing.length) add("ng", "platforms.json", `足りない項目: ${missing.join("、")}`, { fix: "README の 4.1 を見て書き足す" });
     else add("ok", "platforms.json", `${configPath(env)}（プラットフォーム ${config.platforms.length} 件: ${config.platforms.map((p) => p.id).join("・")}）`);
   } catch (e) {
-    add("ng", "platforms.json", e.message.split("\n")[0], { fix: "sync/platforms.example.json を sync/platforms.json にコピーし、<…> を導入先の値にする（README の 10.2）" });
+    add("ng", "platforms.json", e.message.split("\n").map((l) => l.trim()).filter(Boolean).join(" "), { fix: "sync/platforms.example.json を sync/platforms.json にコピーし、<…> を導入先の値にする（README の 10.2）" });
   }
 
   // dependencies

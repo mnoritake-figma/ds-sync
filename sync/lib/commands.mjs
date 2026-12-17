@@ -233,8 +233,8 @@ export const commands = {
   snapshot: snapshotCommand,
   check: checkCommand,
   "pr-check": prCheckCommand,
-  notion: async () => (await import("./lib/notion.mjs")).syncNotion({ config, report: savedReport(), snapshot: readJson(snapshotPath) }),
-  issues: async () => (await import("./lib/issues.mjs")).syncIssues({ config, report: savedReport(), only: opt("platform") }),
+  notion: async () => (await import("./notion.mjs")).syncNotion({ config, report: savedReport(), snapshot: readJson(snapshotPath) }),
+  issues: async () => (await import("./issues.mjs")).syncIssues({ config, report: savedReport(), only: opt("platform") }),
 };
 
 export function savedReport() {

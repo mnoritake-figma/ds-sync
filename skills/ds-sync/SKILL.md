@@ -15,8 +15,9 @@ description: Figma のライブラリの部品・Code Connect のテンプレー
   ずれを消さない。消してよいのは、テンプレート・コード・Figma を直したときと、人が理由を確かめて
   許容リストに書いたときだけ。
 - **外に影響する操作は、人の許可を取ってから行う**：commit・push・PR・マージ、Figma のライブラリの公開、
-  Code Connect の publish・unpublish、Issue の起票。Notion への書き込みは、導入先がこのスキルの役目として
-  決めた場合（定期の照合）か、人に頼まれた場合だけ行う。
+  Code Connect の publish・unpublish、Issue の起票。例外は 2 つだけで、どちらも導入先がこのスキルの役目として
+  決めた場合に限る：定期の照合での Notion への書き込みと、`sync/state/` だけの commit・push（「A. 定期の照合」の 3）。
+  手元の確認で Notion に書くのは、人に頼まれたときだけ。
 - **トークンを扱わない**。`FIGMA_TOKEN`・`NOTION_TOKEN` などは、導入先が実行環境の環境変数に入れる。
   チャットで受け取らない。ファイルに書かない。ログに出さない。無ければ、そのコマンドは飛ばし、
   無かったことを報告する。
@@ -30,7 +31,7 @@ description: Figma のライブラリの部品・Code Connect のテンプレー
 - Swift のコードは、Swift のリポジトリに commit された symbol graph から読む。Swift の部品の公開 API を
   変えたときは、Swift のリポジトリで symbol graph を作るスクリプトを実行して作り直してから照合する
   （作り直したファイルの commit は人の許可を得てから）。定期の照合では作り直さず、commit 済みのものを使う。
-- `npm ci --prefix sync` が済んでいる（済んでいなければ実行してよい）。
+- `npm ci --prefix sync --ignore-scripts` が済んでいる（済んでいなければ実行してよい）。
 - `sync/platforms.json` がある。無ければ作業を止め、`sync/platforms.example.json` から作るよう人に伝える。
 - 照合するプラットフォームのリポジトリが手元にある。場所は `--repo <id>=<dir>` で渡す。省略すると
   `platforms.json` の `dir`、無ければ `.platforms/<id>` を見る。取ってくるには
@@ -58,7 +59,8 @@ description: Figma のライブラリの部品・Code Connect のテンプレー
    - 公開の変化とリポジトリの変更を前回と比べ、変化が無ければ「変化なし」で終わる。変化があれば、
      リポジトリの取得 → Figma の状態の取得 → 照合 → Notion への書き込みまでを 1 回で行う。
    - 導入先が「全部見る」日を決めている場合（例：半年に 1 回）は `run --full`。
-   - 終了コード 0 は「照合を終えた」（ずれがあっても 0）。2 は設定・環境の誤りで、出力の理由を報告する。
+   - 終了コード 0 は「照合を終えた」（ずれがあっても 0）。1 は途中の失敗（通信・リポジトリの取得など）、
+     2 は設定・環境の誤り。1・2 のときは出力の理由をそのまま報告し、Notion や state を手で直そうとしない。
    - 結果は `sync/state/run-summary.json` にも書かれる。報告はこのファイルから作る。
 3. **状態を残す**：`sync/state/` は次の照合の比較に使う。残し方は導入先の決めたとおりにする
    （照合役のリポジトリに commit する、実行環境に残す、など）。commit・push は、導入先がこのスキルの
@@ -122,7 +124,8 @@ description: Figma のライブラリの部品・Code Connect のテンプレー
   エージェントは Figma のライブラリを公開しない。
 - 許容リストに足すのは、**意図して書かない**と人が言えるものだけ。理由（`reason`）を必ず付け、
   区分（`code-only` か `pending-figma`）を選ぶ。全部品に効く書き方（`"*"` など）は使えない。
-  案は `node sync/scripts/draft-allowlist.mjs --repo <id>=<dir> …` で作れる（各リポジトリには書き込まない）。
+  案は `DS_SYNC_STATE_DIR=<一時フォルダ> node sync/scripts/draft-allowlist.mjs --repo <id>=<dir> …` で作れる
+  （各リポジトリには書き込まない。`sync/proposals/` に出る）。
   `$review` が付いた項目は人に確かめる。
 
 ### 5. 直して、もう一度照合する

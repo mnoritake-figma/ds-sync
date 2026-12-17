@@ -26,7 +26,7 @@ const sync = path.resolve(here, "..");
 const args = process.argv.slice(2);
 const opt = (n, d) => (args.includes(`--${n}`) ? args[args.indexOf(`--${n}`) + 1] : d);
 const config = loadConfig();
-const snapshotFile = path.join(sync, "state", "figma-snapshot.json");
+const snapshotFile = path.join(process.env.DS_SYNC_STATE_DIR ? path.resolve(process.env.DS_SYNC_STATE_DIR) : path.join(sync, "state"), "figma-snapshot.json");
 if (!fs.existsSync(snapshotFile)) {
   console.error("::error::Figma のスナップショット（sync/state/figma-snapshot.json）がありません。先に node sync/ds-sync.mjs snapshot を実行してください。");
   process.exit(2);

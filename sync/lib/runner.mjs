@@ -24,7 +24,7 @@ export function decide({ full = false, hasState, prevPublish, nextPublish, prevH
   const repos = Object.keys(heads).filter((id) => heads[id] === null || prevHeads?.[id] !== heads[id]).sort();
   if (full) return { go: true, reason: "--full（変化に関わらず照合する）", figma, repos };
   if (!hasState || !prevPublish || !prevHeads) return { go: true, reason: "初回（前回の記録が無い）", figma, repos, first: true };
-  if (figma.length || repos.length) return { go: true, reason: [figma.length ? `Figma の公開 ${figma.length} 件` : "", repos.length ? `リポジトリ ${repos.join("・")}` : ""].filter(Boolean).join("、") + " に変化", figma, repos };
+  if (figma.length || repos.length) return { go: true, reason: [figma.length ? `Figma の公開 ${figma.length} 件` : "", repos.length ? repos.map((id) => (id === "$config" ? "platforms.json" : `リポジトリ ${id}`)).join("・") : ""].filter(Boolean).join("、") + " に変化", figma, repos };
   return { go: false, reason: "前回から変化なし（Figma の公開も、各リポジトリの commit も同じ）", figma, repos };
 }
 

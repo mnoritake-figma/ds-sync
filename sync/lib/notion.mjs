@@ -1,5 +1,5 @@
 // Write the report to a Notion database: one row per Figma component, one status column per
-// platform. CI owns the machine columns only; 担当 and メモ are left for people to edit.
+// platform. ds-sync owns the machine columns only; 担当 and メモ are left for people to edit.
 import { ALLOW_CATEGORIES, describeIssue, describeIssues, STATUS } from "./check.mjs";
 import { hash } from "./figma.mjs";
 
@@ -30,7 +30,7 @@ async function call(method, path, body) {
 const text = (s) => ({ rich_text: s ? [{ type: "text", text: { content: s.slice(0, 1900) } }] : [] });
 const plain = (prop) => (prop?.rich_text ?? prop?.title ?? []).map((t) => t.plain_text).join("");
 
-/** The row CI wants for one component; also used to decide whether an update is needed. */
+/** The row ds-sync wants for one component; also used to decide whether an update is needed. */
 export function rowFor({ id, config, report, snapshot }) {
   const props = {};
   const details = [];

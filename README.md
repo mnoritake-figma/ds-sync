@@ -246,7 +246,7 @@ node sync/ds-sync.mjs run（照合役で。macOS で動かす想定）
 | 無いもの | コマンド | 振る舞い |
 |---|---|---|
 | `sync/platforms.json` | `doctor` 以外 | 「`platforms.example.json` をコピーして値を書く」と出して終了コード 2 |
-| `platforms.json` に `<…>` が残っている | すべて | 残っている項目を並べて終了コード 2 |
+| `platforms.json` に `<…>` が残っている | `doctor` 以外 | 残っている項目を並べて終了コード 2（`doctor` は要対応として 1） |
 | `publish-index.json`・`run-index.json` | `run`・`poll` | 初回として照合まで進む。記録を書く |
 | `figma-snapshot.json` | `snapshot` | `FIGMA_TOKEN` があれば作る。無ければ「初回は `FIGMA_TOKEN` が要る」と出して止まる（`run` は始める前に止まる） |
 | `figma-snapshot.json` | `check`・`notion` | 「先に snapshot を実行」と出して止まる |
@@ -285,7 +285,7 @@ node sync/ds-sync.mjs run（照合役で。macOS で動かす想定）
 | `FIGMA_TOKEN` | run・poll・snapshot・doctor | Figma の REST API 用トークン（読み取り：`file_content:read`・`library_content:read`） |
 | `NOTION_TOKEN`・`NOTION_DATA_SOURCE_ID` | run・notion・doctor | Notion のインテグレーションのトークンと、データソースの ID |
 | `DS_SYNC_GITHUB_TOKEN`（または `GITHUB_TOKEN`） | issues・ui-mappings | Issue を起票するトークン（Issues: Read and write） |
-| `CHECKOUT_TOKEN` | run・checkout-platforms・doctor | 他の private リポジトリを読むトークン（無ければ git の設定のまま） |
+| `CHECKOUT_TOKEN` | run・checkout-platforms・doctor | 他の private リポジトリを読むトークン（無ければ `GITHUB_TOKEN`、それも無ければ git の設定のまま。パスワードの入力は待たずに失敗する） |
 | `DS_SYNC_BASELINE_REPO`・`DS_SYNC_BASELINE_REF` | pr-check | 基準を読むリポジトリと ref（オプションの代わり） |
 | `DS_SYNC_STATE_LIMIT` | check | 全組み合わせで回す状態数の上限（既定 256。超えたらペアワイズ） |
 | `DS_SYNC_CONFIG` | すべて | `sync/platforms.json` の代わりに読む設定ファイル（テスト・手元の確認用） |
@@ -469,7 +469,7 @@ sync/
 
 ### 9.1 実行のしかた
 
-**前提**：macOS でエージェント（または人）が照合役のルートからコマンドを動かします。Node.js 20 以上（推奨 22）と git が要ります。Swift のプラットフォームを照合するなら、symbol graph を作るために Xcode（Swift）も要ります（照合そのものは、commit 済みの symbol graph を読むだけ）。
+**前提**：macOS でエージェント（または人）が照合役のルートからコマンドを動かします。Node.js 20 以上（推奨 22）と git が要ります。Swift のプラットフォームを照合するなら、symbol graph を作るために Xcode（Swift）と jq も要ります（照合そのものは、commit 済みの symbol graph を読むだけ）。
 
 ふだんは 2 つのコマンドだけを使います（エージェントのスキルもこの 2 つを動かす）。
 
@@ -530,7 +530,7 @@ node <照合役>/sync/ds-sync.mjs parse-check --platform <id> --dir .
 | `FIGMA_TOKEN` | Figma のプランアクセストークン（REST API 用、読み取り：`file_content:read`・`library_content:read`） | run・poll・snapshot・doctor | 必須 |
 | `NOTION_TOKEN`・`NOTION_DATA_SOURCE_ID` | Notion のインテグレーションのトークンと、データソースの ID | run・notion・doctor | Notion を使うとき（無ければ書かない） |
 | `DS_SYNC_GITHUB_TOKEN` | 各リポジトリの Issues: Read and write（`GITHUB_TOKEN` でもよい） | issues・ui-mappings | Issue を使うとき（無ければ何もしない） |
-| `CHECKOUT_TOKEN` | private リポジトリの Contents: Read | run・checkout-platforms・doctor（ls-remote） | 任意（無ければ git の設定（手元の認証）のまま） |
+| `CHECKOUT_TOKEN` | private リポジトリの Contents: Read | run・checkout-platforms・doctor（ls-remote） | 任意（無ければ `GITHUB_TOKEN`、それも無ければ git の設定（手元の認証）のまま。予約実行で止まらないよう、パスワードの入力は待たずに失敗する） |
 | `FIGMA_ACCESS_TOKEN` | Figma のプランアクセストークン（Figma CLI 用。Code Connect の公開・取り消し） | 各リポジトリでの `figma connect publish`（ds-sync の外） | 公開する人・環境 |
 
 REST API 用のプランアクセストークンは Code Connect の書き込みができないので、公開用に Figma CLI 用のものが別に要ります。GitHub のトークンは、GitHub App のインストールトークンや組織のマシンユーザーのものなど、個人に紐づかないものにします。実行環境から外への通信が許可リストで絞られているなら、api.figma.com・api.notion.com・github.com（と npm のレジストリ）を許可します（`doctor` で確かめられる）。
@@ -562,7 +562,7 @@ ds-sync は、**列がそろったデータベースがすでにある**前提�
 
 上から順に進めます。各段の値は [PROJECT.md](PROJECT.md) に書き残しておくと、後で読む人（と LLM）が助かります。
 
-**前提**：照合は macOS で、エージェント（または人）が照合役のルートから動かします。Node.js 20 以上（推奨 22）と git。Swift のプラットフォームを照合するなら Xcode（Swift）。
+**前提**：照合は macOS で、エージェント（または人）が照合役のルートから動かします。Node.js 20 以上（推奨 22）と git。Swift のプラットフォームを照合するなら Xcode（Swift）と jq（symbol graph を作るスクリプトが使う）。
 
 ### 10.1 照合役を用意する
 

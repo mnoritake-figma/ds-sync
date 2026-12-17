@@ -139,6 +139,19 @@ await scenario("doctor・run（コマンド）: 続けられないときは理�
   assert.ok(!(doc.stdout + doc.stderr).includes(SECRET));
 });
 
+await scenario("notion・issues（コマンド）: モジュールを読み込めて、トークンが無ければ飛ばして 0 で終わる", async () => {
+  const stateDir = tmp("cli-out");
+  fs.writeFileSync(path.join(stateDir, "report.json"), JSON.stringify({ checkedAt: "2000-01-01T00:00:00Z", platforms: {} }));
+  fs.writeFileSync(path.join(stateDir, "figma-snapshot.json"), JSON.stringify({ fileKey: config.fileKey, format: 2, components: {} }));
+  const env = { ...process.env, DS_SYNC_CONFIG: configFile(config), DS_SYNC_STATE_DIR: stateDir };
+  for (const k of ["NOTION_TOKEN", "NOTION_DATA_SOURCE_ID", "DS_SYNC_GITHUB_TOKEN", "GITHUB_TOKEN"]) delete env[k];
+  for (const cmd of ["notion", "issues"]) {
+    const r = spawnSync(process.execPath, [path.join(sync, "ds-sync.mjs"), cmd], { encoding: "utf8", env });
+    assert.equal(r.status, 0, `${cmd}: ${r.stdout}${r.stderr}`);
+    assert.ok(!/Cannot find module/.test(r.stderr), `${cmd}: ${r.stderr}`);
+  }
+});
+
 // ── run ───────────────────────────────────────────────────────────────────────────────────
 const { decide, runCommand } = await import("../lib/runner.mjs");
 

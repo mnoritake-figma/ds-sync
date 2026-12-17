@@ -10,7 +10,7 @@ import { inHub } from "./config.mjs";
 export function gitRunner(env = process.env) {
   const token = env.CHECKOUT_TOKEN || env.GITHUB_TOKEN || "";
   const auth = token ? ["-c", `http.extraheader=AUTHORIZATION: basic ${Buffer.from(`x-access-token:${token}`).toString("base64")}`] : [];
-  return (a, opts = {}) => execFileSync("git", [...auth, ...a], { stdio: ["ignore", "pipe", "pipe"], encoding: "utf8", ...opts });
+  return (a, opts = {}) => execFileSync("git", [...auth, ...a], { stdio: ["ignore", "pipe", "pipe"], encoding: "utf8", env: { ...env, GIT_TERMINAL_PROMPT: "0" }, ...opts });
 }
 
 export const repoUrl = (p) => `https://github.com/${p.repo}.git`;
@@ -68,10 +68,19 @@ export function checkoutPlatforms(platforms, { outDir, install = false, pairBran
       }
     }
     const dir = path.join(outDir, p.id);
-    fs.rmSync(dir, { recursive: true, force: true });
     fs.mkdirSync(outDir, { recursive: true });
     log(`取ってくる: ${p.repo}（${ref}）→ ${dir}`);
-    git(["clone", "--quiet", "--depth", "1", "--branch", ref, url, dir]);
+    // Clone next to the old copy first, so a failed clone keeps the previous checkout.
+    const tmp = `${dir}.tmp-${process.pid}`;
+    fs.rmSync(tmp, { recursive: true, force: true });
+    try {
+      git(["clone", "--quiet", "--depth", "1", "--branch", ref, url, tmp]);
+    } catch (e) {
+      fs.rmSync(tmp, { recursive: true, force: true });
+      throw e;
+    }
+    fs.rmSync(dir, { recursive: true, force: true });
+    fs.renameSync(tmp, dir);
     if (install && fs.existsSync(path.join(dir, "package-lock.json"))) {
       execFileSync("npm", ["ci", "--ignore-scripts", "--no-audit", "--no-fund"], { cwd: dir, stdio: ["ignore", "ignore", "inherit"] });
     }
