@@ -489,6 +489,17 @@ await scenario("run: Notion のトークンとデータソース（環境変数�
   }
 });
 
+await scenario("pr-check の基準の場所：作業フォルダにシンボリックリンク越しに来ても（macOS の /var → /private/var など）、リポジトリの中の場所として読む", async () => {
+  const { baselinePath } = await import("../lib/baseline.mjs");
+  const real = tmp("baseline-real");
+  spawnSync("git", ["init", "-q", real]);
+  fs.mkdirSync(path.join(real, "work", "state"), { recursive: true });
+  const link = path.join(tmp("baseline-link"), "repo");
+  fs.symlinkSync(real, link);
+  assert.equal(baselinePath({ repo: real, stateDir: path.join(link, "work", "state") }), "work/state");
+  assert.equal(baselinePath({ repo: link, stateDir: path.join(real, "work", "state") }), "work/state");
+});
+
 console.log(results.join("\n"));
 const failed = results.filter((r) => r.startsWith("FAIL")).length;
 console.log(`\n${results.length} 件中、期待どおり ${failed ? results.length - failed : results.length}`);

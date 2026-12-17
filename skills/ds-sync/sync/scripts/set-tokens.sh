@@ -91,12 +91,12 @@ if [ "$action" = "status" ]; then
   echo
   if [ -f "$FILE" ]; then
     note="権限 $(mode_of "$FILE")"
-    if [ ! -O "$FILE" ]; then note="$note。持ち主が自分ではない。作り直してください"; fi
-    if loose "$FILE"; then note="$note。本人以外も読める：chmod 600 $FILE_SPEC"; fi
-    if loose "$DIR"; then note="$note。フォルダを本人以外も読める：chmod 700 $DIR_SPEC"; fi
-    echo "ファイル（$FILE_SPEC。$note）"
+    if [ ! -O "$FILE" ]; then note="${note}。持ち主が自分ではない。作り直してください"; fi
+    if loose "$FILE"; then note="${note}。本人以外も読める：chmod 600 $FILE_SPEC"; fi
+    if loose "$DIR"; then note="${note}。フォルダを本人以外も読める：chmod 700 $DIR_SPEC"; fi
+    echo "ファイル（${FILE_SPEC}。${note}）"
   else
-    echo "ファイル（$FILE_SPEC。まだ無い）"
+    echo "ファイル（${FILE_SPEC}。まだ無い）"
   fi
   for n in "${NAMES[@]}"; do
     if in_file "$n"; then echo "  $n: 保存あり"; else echo "  $n: 無し"; fi
@@ -109,7 +109,7 @@ if [ "$action" = "delete" ]; then
   known "$target" || die "消す名前を指定してください: ${NAMES[*]}"
   need_terminal
   if ! in_file "$target" && ! grep -Eq "^[[:space:]]*$target[[:space:]]*=" "$FILE" 2>/dev/null; then
-    echo "$target はファイル（$FILE_SPEC）に保存されていません。"
+    echo "$target はファイル（${FILE_SPEC}）に保存されていません。"
     exit 0
   fi
   [ -O "$FILE" ] || die "$FILE_SPEC の持ち主が自分ではないので書き換えません。"
@@ -120,7 +120,7 @@ if [ "$action" = "delete" ]; then
   without "$target" > "$tmp"
   chmod 600 "$tmp"
   mv -f "$tmp" "$FILE"; tmp=""
-  echo "$target をファイル（$FILE_SPEC）から消しました。"
+  echo "$target をファイル（${FILE_SPEC}）から消しました。"
   exit 0
 fi
 
@@ -150,7 +150,7 @@ trap '[ -n "$tmp" ] && rm -f "$tmp"' EXIT
 changed=0
 for n in "${NAMES[@]}"; do
   if in_file "$n"; then now="保存あり"; else now="無し"; fi
-  echo "■ $n（今：$now）"
+  echo "■ ${n}（今：${now}）"
   describe "$n"
   value=""
   read -rs -p "  値（画面には出ません。Enter だけなら飛ばす）: " value || value=""
@@ -175,7 +175,7 @@ done
 if loose "$DIR"; then echo "注意：フォルダ $DIR_SPEC を本人以外も読めます。chmod 700 $DIR_SPEC で直してください。"; fi
 
 if [ "$changed" = 1 ]; then
-  echo "保存しました（値は表示しません）。エージェントには値を伝えないでください。このファイル（$FILE_SPEC）をエージェントに読ませないでください。"
+  echo "保存しました（値は表示しません）。エージェントには値を伝えないでください。このファイル（${FILE_SPEC}）をエージェントに読ませないでください。"
 else
   echo "何も保存していません。"
 fi
