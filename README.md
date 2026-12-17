@@ -64,7 +64,7 @@ Figma のデザインシステムの部品と、各リポジトリの **Code Con
 |---|---|---|---|
 | **スキルのフォルダ**（`<skill>`。例：`~/.claude/skills/ds-sync`） | `skills/ds-sync/` をそのままコピーしたもの（SKILL.md・`templates/`・`sync/`）と、`npm ci` で入れた `sync/node_modules` | 人（スキルの追加・更新） | 更新ではフォルダごと入れ替える（依存は入れ直す）。導入先の値も状態も置かないので、入れ替えても何も失わない |
 | **作業フォルダ**（`DS_SYNC_HOME`、既定 `~/ds-sync`） | `platforms.json`（導入先の設定）、`state/`（照合の状態）、`.platforms/<id>`（取ってきた各リポジトリ）、`proposals/`（許容リストの案）、`PROJECT.md`（台帳。任意） | 人（`platforms.json`・`PROJECT.md`）と ds-sync（それ以外） | 下の「作業フォルダが消えたとき」 |
-| **各プラットフォームのリポジトリ**（GitHub） | Code Connect のテンプレートと `figma.config.json`、許容リスト、（Swift なら）スキルの `templates/swift/scripts/` から写した `swift-code-connect.cjs` | 各リポジトリの開発者 | ds-sync は読むだけ（書き込まない） |
+| **各プラットフォームのリポジトリ**（GitHub） | Code Connect のテンプレートと `figma.config.json`、許容リスト、（Swift なら）スキルの `templates/swift/scripts/` から写した `swift-code-connect.cjs` | 各リポジトリの開発者 | ds-sync はファイルを書き込まない（読むだけ。`issues`・`ui-mappings` を使うと、そのリポジトリに Issue を立てる） |
 
 トークンは、この 3 か所のどこにも置きません。置き場所は、環境変数か、作業フォルダの外のファイル（既定 `~/.config/ds-sync/tokens.env`）です（[9.2](#92-トークン個人に紐づかないもの環境変数かファイル)）。
 
@@ -136,8 +136,9 @@ Figma のデザインシステムの部品と、各リポジトリの **Code Con
 node <skill>/sync/ds-sync.mjs run（作業フォルダ DS_SYNC_HOME の platforms.json を読む）
   0. 続けられるか   ：platforms.json・依存・FIGMA_TOKEN、ほかの run が動いていないか（ロック）
                       （だめなら終了コード 2。詳しくは doctor）
-  1. 変化を見る     ：Figma の公開日時（REST 2 回）と、各リポジトリの GitHub の main の commit（git ls-remote）を、
-                      前回の記録（state/）と比べる
+  1. 変化を見る     ：Figma の公開日時（REST 2 回）、各リポジトリの commit（取ってくるものは GitHub の main を
+                      git ls-remote で、dir・--repo のものはそのフォルダに触れた最後の commit を git log で）、
+                      platforms.json の中身のハッシュを、前回の記録（state/）と比べる
                       → どれも変わっていなければ「変化なし」で終わる。ファイルは何も書き換えない
                         （--full なら必ず進む。初回は必ず進む）
   2. 取ってくる     ：--repo・dir で渡していないリポジトリのうち、手元の .platforms/<id> が無い・commit が main と違う・
@@ -151,8 +152,14 @@ node <skill>/sync/ds-sync.mjs run（作業フォルダ DS_SYNC_HOME の platform
                       → ルールで比較し、許容リストを当てる → state/report.json
   5. notion         ：NOTION_TOKEN とデータソースの ID（platforms.json か NOTION_DATA_SOURCE_ID）があれば、変わった行だけ更新（--no-notion で飛ばす）
   6. 要約           ：照合した理由、リポジトリごとの取り直した／前回の取得分を使った、件数、
-                      前回から増えたずれ・解消したずれ、Notion を書いたか、snapshot の取得日時 → 標準出力だけ
+                      前回から増えたずれ・解消したずれ、Notion を書いたか、snapshot の取得日時 → 標準出力
+                      （snapshot と check の出力のあとに続く。GITHUB_STEP_SUMMARY があればそのファイルにも足す）
+  7. 記録           ：最後に state/publish-index.json と state/run-index.json を書く
   ※ state は作業フォルダに残る（次の run の比較に使う）。commit・push はしない
+  ※ 書く順番：figma-snapshot.json は 3、report.json は 4 で書き、変化の記録は 7 で書く。5・6 で失敗すると
+    （終了コード 1）、次の run は変化ありとして照合し直すが、比べる相手の report.json はもう失敗した回のもの
+    なので、失敗した回に出たずれは次の run の「増えたずれ」に出ない（--fail-on-new-drift でも拾えない）。
+    手で動かした check（--dry-run なし）・snapshot・poll も state を書き換え、run と pr-check の基準を変える
 
 必要なときに（任意）
   issues      ：要対応を各リポジトリの Issue にする（同じ不一致は二重に作らない。解消したら閉じる）
@@ -174,7 +181,7 @@ node <skill>/sync/ds-sync.mjs run（作業フォルダ DS_SYNC_HOME の platform
 {
   "fileKey": "Figma のファイルキー",                 // https://www.figma.com/design/<ここ>/…
   "fileUrl": "https://www.figma.com/design/<fileKey>", // Notion・Issue のリンクに使う
-  "skipPages": ["Icons"],                            // 任意。照合から外す Figma のページ（既定は ["Icons"]）
+  "skipPages": ["Icons"],                            // 任意。公開済みの一覧から外す Figma のページ（テンプレートが指す部品は読む。4.3）（既定は ["Icons"]）
   "platforms": [
     {
       "id": "react",                     // 内部の ID。--repo <id>=<dir>、pr-check の --platform、report のキー
@@ -191,6 +198,8 @@ node <skill>/sync/ds-sync.mjs run（作業フォルダ DS_SYNC_HOME の platform
 }
 ```
 
+- 必須のキーは `fileKey`、`platforms`（1 つ以上）、各プラットフォームの `id`・`name`・`repo`・`codeCheck` です（`lib/config.mjs`。無ければ終了コード 2）。`figmaConfig` は、照合では省くと `figma.config.json` を読みますが、`doctor` は書いていないと要対応（終了コード 1）にするので、実質は必須です。`allowlist` は省くと許容リストを読みません。書いた場所にファイルが無いと、照合は空の許容リストとして進み（止まらず、知らせもしない）、`doctor` だけが「許容リストが無い（空として照合する）」と出します。`doctor` は `figmaConfig` のファイルがあるかと `minimumAccessLevel` の値も確かめます。`fileUrl` は確かめませんが、Notion と Issue のリンクに使うので、書かないとリンクが壊れます。
+- `id` は英数字・`_`・`.`・`-`、`repo` は `owner/name` の形にします。`dir` の無いプラットフォームは `run` と `doctor` のたびに確かめ（`lib/checkout.mjs` の `fetchable`）、違えば `run` は終了コード 1、`doctor` は例外で止まります。取ってくるのは GitHub（`https://github.com/<repo>.git`）の `main` に決め打ちです。ブランチを変えるなら `lib/checkout.mjs`（`remoteHead`・`checkoutPlatforms` の ref）を変えます。ホストを変えるなら、ほかにも github.com を決め打ちしている箇所（`lib/checkout.mjs` の `repoUrl`・`gitEnv` の extraheader、`lib/templates.mjs` と `lib/parse-check.mjs` の `source=` が自分のリポジトリかの判定、`lib/issues.mjs`・`scripts/ui-mappings.mjs` の api.github.com）を変えます。
 - `$` で始まるキーはコメントとして読み飛ばします。
 - `codeCheck` は `typescript` か `swift-source` のどちらかです。ほかの値は設定の誤りとして、`doctor` は要対応に、ほかのコマンドは終了コード 2 で止まり、直し方（「`typescript` か `swift-source` にする」）を出します。
 - 各プラットフォームのリポジトリを読む場所は、次の順で決まります（`lib/config.mjs` の `platformDirs`）。
@@ -198,7 +207,7 @@ node <skill>/sync/ds-sync.mjs run（作業フォルダ DS_SYNC_HOME の platform
   2. `platforms.json` の `"dir"`（絶対パスか、作業フォルダからの相対パス。`~` は展開する）
   3. それ以外は作業フォルダの `.platforms/<id>`（`run` と `checkout-platforms.mjs` がここに取ってくる）
 
-  `dir` を書いたプラットフォームは取ってきません（手元のフォルダをそのまま読む。変化の判定は、そのフォルダに触れた最後の commit）。
+  `dir` を書いたプラットフォームは取ってきません（手元のフォルダをそのまま読む）。変化の判定は、そのフォルダに触れた最後の commit（`git log -1 -- .`）だけを見るので、commit していない編集では `run` は「変化なし」で止まります（`run --full` で照合する）。取ってきた `.platforms/<id>` も、取り直すかの判定（`needsFetch`）は追跡しているファイルの変更だけを見ます（追跡していないファイルは数えない）。
 - 別の設定ファイルで試すときは、環境変数 `DS_SYNC_CONFIG` にそのパスを渡します（テストはこれで fixture の設定を読む）。
 
 ### 4.2 各リポジトリにあるもの
@@ -206,7 +215,7 @@ node <skill>/sync/ds-sync.mjs run（作業フォルダ DS_SYNC_HOME の platform
 | ファイル | 役割 |
 |---|---|
 | `figma.config.json` | Code Connect の設定。`include` に一致するファイルがテンプレートとして集められる |
-| テンプレート（`*.figma.ts` など） | 先頭のコメントの `url=`（Figma のノード）・`component=`（コードの部品名）・`source=`（コードのファイル）と、`export default` の本体。ds-sync はこれを CLI で読む。**コード側まで照合するのは**、`source=` が `https://github.com/<platforms.json の repo>/blob/<ブランチ>/<パス>` の形でそのファイルがあり、コード例の一番外側の要素が `component=` の部品のときだけ（それ以外は Figma ↔ テンプレートだけを照合する） |
+| テンプレート（`*.figma.ts` など） | 先頭のコメントの `url=`（Figma のノード）・`component=`（コードの部品名）・`source=`（コードのファイル）と、`export default` の本体。ds-sync はこれを CLI で読む。**コードの props まで照合するのは**、`source=` が `https://github.com/<platforms.json の repo>/blob/<ブランチ>/<パス>` の形でそのファイルがあり、コード例の一番外側の要素が `component=` の部品の状態だけ。`source=` が無いか別のリポジトリを指していれば、コードの props は照合しない（imports は確かめる）。自分のリポジトリを指していてファイルが無ければ `source_missing`。`/blob/<ブランチ>/` のブランチは 1 段として読むので、`/` を含むブランチ名では場所がずれる。公式 CLI の `isRawTemplate` がパーサーを使う方式と判定したファイル（`figma.connect(...)` で書いたものなど）は黙って飛ばす（その部品は `unmapped`。`parse-check` はそれを「テンプレート方式（パーサー不使用）になっていない」とし、数も合わなくなるので終了コード 1。ds-sync はパーサーを使わない方式のテンプレートだけを前提にしている） |
 | 許容リスト | [8. 許容リスト](#8-許容リスト)。ひな形はスキルの [`templates/allowlist.json`](skills/ds-sync/templates/allowlist.json) |
 | Swift の場合：`scripts/swift-code-connect.cjs` | Code Connect の parse・publish の入り口（スキルの [`templates/swift/scripts/`](skills/ds-sync/templates/swift/scripts/) から写す。[10.4](#104-各プラットフォームのリポジトリに置くもの)）。ds-sync の照合そのものは使わない（Swift のコード側は、リポジトリのソース（`Package.swift`・`Sources/`）をそのまま読む） |
 
@@ -228,7 +237,7 @@ node <skill>/sync/ds-sync.mjs run（作業フォルダ DS_SYNC_HOME の platform
       "layers": [ { "type": "INSTANCE", "name": "Icon", "component": "12:400", "componentName": "Icon", "variants": […]? },
                   { "type": "TEXT", "name": "Label" } ],
       "layersHash": "layers と variants のハッシュ",
-      "renamedFrom": "古い名前（ノード ID が同じで名前が変わったとき）"
+      "renamedFrom": ["古い名前", …]           // ノード ID が同じで名前が変わったとき。古い順
     }
   }
 }
@@ -236,7 +245,9 @@ node <skill>/sync/ds-sync.mjs run（作業フォルダ DS_SYNC_HOME の platform
 
 - `props` の正規化と `hash` は `lib/figma.mjs` の `normalizeProperties`・`makeComponent`。色・余白・既定値は含めない。
 - `layers` は、部品ごと・variant ごとに「名前で探せるレイヤー」（インスタンスとテキスト）。フレームの中は探し、入れ子のインスタンスの中には入らない（`layersOf`）。
-- 対象は、公開済みの部品と、公開していなくてもテンプレートが指している部品。`platforms.json` の `skipPages`（既定は Icons）のページの部品は除く。
+- 対象は、公開済みの部品と、公開していなくてもテンプレートが指している部品。`platforms.json` の `skipPages`（既定は Icons）のページの部品は、公開済みの一覧から除く。ただし、テンプレートが指していれば skipPages のページの部品も読み、そのとき公開済みでも `published: false`（Notion の「ライブラリに未公開」）になる。
+- `renamedFrom` は次の snapshot にも引き継ぐ。許容リストの `$renamed` で確認済みにするまで `component_renamed` が出続け、元の名前に戻すと消える。
+- ファイルは変化があったとき（部品の追加・削除、`hash`（名前と property）か `layersHash` の変化）、形式が上がったとき、初回だけ書き直すので、`fetchedAt` は最後に変化があった日時になる。`published`・`key` だけが変わったとき（未公開の部品を公開しただけ）は書き直さないので、check（ファイルを読む）の report では `unpublished` のまま残り、`run` の Notion（取ったばかりの snapshot を使う）とは食い違う。`--from-captures` で作った snapshot には `format`・`layers` が無く、`fetchedAt` は null（レイヤーの判定はしない）。
 
 ### 4.4 `state/report.json`
 
@@ -245,18 +256,25 @@ node <skill>/sync/ds-sync.mjs run（作業フォルダ DS_SYNC_HOME の platform
   "checkedAt": "ISO 時刻", "snapshotSource": "rest", "snapshotFetchedAt": "…",
   "platforms": {
     "react": {
-      "platform": "react", "label": "React", "cliVersion": "1.4.9",
+      "platform": "react", "label": "React",             // label は figma.config.json の codeConnect.label
+      "cliVersion": "1.4.9",
       "counts": { "in_sync": 40, "drift": 2, "unmapped": 5, "orphan": 0 },   // 数は例
+      "iconConnections": 120,                            // *.figma.batch.json の components の数（接続の中身は照合しない）
+      "duplicates": [],                                  // 同じノードを指すテンプレートのノード ID
+      "unreadable": [ { "template": "…", "error": "…" } ],   // 読めないテンプレート（あるときだけ）
       "results": {
         "12:345": {
           "name": "Button", "status": "in_sync",           // in_sync | drift | unmapped | orphan
+          "unpublished": true,                             // ライブラリ未公開のとき（あるときだけ）
           "template": "src/figma/…/Button.figma.ts", "component": "Button",
           "issues": [ { "kind": "code_prop_unmapped", "prop": "tone", … } ],   // 要対応
           "allowed": [ { "prop": "href", "side": "code", "category": "code-only", "reason": "…" } ],
-          "notes": [ { "kind": "figma_prop_unjudged", "prop": "Icon", "reason": "single_value" } ],
-          "run": { "mode": "all" | "pairwise", "states": 144, "total": 144, "failed": 0 },
-          "fingerprint": "issues の指紋（Issue の更新の判定に使う）"
-        }
+          "notes": [ { "kind": "figma_prop_unjudged", "prop": "Icon", "reason": "single_value" } ],   // あるときだけ
+          "run": { "mode": "all" | "pairwise", "states": 144, "total": 144, "failed": 0, "warnings": […] },  // warnings はモックの警告（あるときだけ）
+          "fingerprint": "hash({ id, Figma の部品の hash, issues })。要対応が無ければ null"
+        },
+        "allowlist:OldName": { "name": "許容リスト: OldName", "status": "drift", "allowlistKey": "OldName", "issues": [ { "kind": "stale_allow", "side": "key", … } ], … },  // どの部品にも当たらない許容リストのキー
+        "99:1": { "name": "Tag", "status": "orphan", "template": "…", "issues": [ { "kind": "orphan" } ] }   // テンプレートの指すノードが Figma に無い（fingerprint なし）
       }
     }
   }
@@ -267,7 +285,7 @@ node <skill>/sync/ds-sync.mjs run（作業フォルダ DS_SYNC_HOME の platform
 
 ### 4.5 `state/publish-index.json`
 
-`{ ノード ID: 最後に公開した日時 }`。`run`（と `poll`）が前回と比べ、変化が無ければ照合を飛ばします。
+`{ ノード ID: 最後に公開した日時 }`。`run`（と `poll`）が前回と比べ、変化が無ければ照合を飛ばします。`poll` もこのファイルを書くので、run と run の間に手で `poll` を動かすと Figma の変化を先に記録してしまい、各リポジトリに変化が無ければ次の `run` は「変化なし」で止まります（そのときは `run --full`）。
 
 ### 4.6 `state/run-index.json`
 
@@ -302,9 +320,9 @@ node <skill>/sync/ds-sync.mjs run（作業フォルダ DS_SYNC_HOME の platform
 | `run` | 変化を見て、あれば 取得（変わったリポジトリだけ）→ snapshot → check →（notion）→ 要約（標準出力）。変化が無ければ何も書かない。commit はしない（[9.1](#91-実行のしかた)） | `--full`（必ず照合）、`--no-notion`、`--fail-on-new-drift`（増えたずれがあれば 1）、`--repo <id>=<dir>` |
 | `poll` | Figma の公開日時を前回と比べ、標準出力の最後の行に `changed=true` / `changed=false` | — |
 | `snapshot` | Figma REST から snapshot を作る（トークンが無く、前回の snapshot があれば何もしない） | `--repo <id>=<dir>`（テンプレートが指すノードも読むため。省くと 4.1 の順で探す）、`--from-captures <file,…>`（REST の代わりに保存済みの応答から作る） |
-| `check` | 全プラットフォームを照合し、report を書く。場所が無いプラットフォームは飛ばす | `--repo <id>=<dir>`、`--snapshot <file>`（state を触らずに別の snapshot で照合）、`--dry-run` |
-| `pr-check` | 1 プラットフォームを照合し、基準（既定は作業フォルダの state の report）より増えた不一致があれば終了コード 1 | `--platform <id>`、`--dir <dir>`。任意で `--baseline-ref <ref>`・`--baseline-repo <dir>`・`--baseline-path <path>`（state を git で管理している場合。[9.1](#91-実行のしかた)） |
-| `parse-check` | 公式 CLI の `figma connect parse` の結果と、ds-sync が読んだテンプレートが一致するか（数・重複・ラベル・リンク先・JS の一致） | `--platform <id>`、`--dir <dir>`、`--parsed <file>` |
+| `check` | 全プラットフォームを照合し、report を書く。場所が無いプラットフォームは飛ばす | `--repo <id>=<dir>`、`--snapshot <file>`（読む snapshot を替える）、`--dry-run`（report を書かない）。`--dry-run` を付けないと `state/report.json` を上書きし、run の「増えたずれ」と pr-check の基準が変わる |
+| `pr-check` | 1 プラットフォームを照合し、基準（既定は作業フォルダの state の report）より増えた不一致があれば終了コード 1。比べる側も基準の snapshot で照合する（Figma には問い合わせない）。`--platform` が無い・知らない値、基準が無いときも終了コード 1 で、「増えた」とは標準出力の文で見分ける | `--platform <id>`、`--dir <dir>`。任意で `--baseline-ref <ref>`・`--baseline-repo <dir>`・`--baseline-path <path>`（state を git で管理している場合。[9.1](#91-実行のしかた)） |
+| `parse-check` | 公式 CLI の `figma connect parse` の結果と、ds-sync が読んだテンプレートが一致するか（[6.9](#69-出力notionmjsissuesmjsui-mappingsmjsparse-checkmjs)） | `--platform <id>`、`--dir <dir>`（既定は今のディレクトリ）、`--parsed <file>`（既定は `<dir>/.code-connect/parsed.json`） |
 | `notion` | report を Notion のデータソースに書く | — |
 | `notion-setup` | Notion の親ページの下に、9.3 の列のデータベースを作り、データソースの ID を `platforms.json` の `notion.dataSourceId` に書く（[9.3](#93-notion-に作るデータ項目出し先に-notion-を使うとき)）。既にあれば作らずに止まる | `--parent <親ページの URL か ID>`、`--force`（作り直す）、`--add-columns`（足りない列だけ足す）、`--title <名前>` |
 | `issues` | report の要対応を Issue にする・閉じる | `--platform <id>` |
@@ -327,7 +345,7 @@ node <skill>/sync/ds-sync.mjs run（作業フォルダ DS_SYNC_HOME の platform
 | `ui-mappings.mjs <publish.log> [--repo <owner/name>]` | 公開のログから「Figma の画面で付けた接続」を拾って一覧にする（トークンと `--repo` があれば Issue にもする） |
 | `set-tokens.sh [--status \| --delete <名前>]` | **人が自分のターミナルで**実行し、トークンをファイル（既定 `~/.config/ds-sync/tokens.env`、権限 600）に保存する（[9.2](#92-トークン個人に紐づかないもの環境変数かファイル)）。`--status` は保存の有無だけを出す。`bash <skill>/sync/scripts/set-tokens.sh` |
 
-トークン（`FIGMA_TOKEN`・`NOTION_TOKEN`・`CHECKOUT_TOKEN`・`DS_SYNC_GITHUB_TOKEN`）は、**環境変数 → トークンのファイル**の順に読みます（ファイルは `set-tokens.sh` が保存したもの。[9.2](#92-トークン個人に紐づかないもの環境変数かファイル)）。
+トークン（`FIGMA_TOKEN`・`NOTION_TOKEN`・`CHECKOUT_TOKEN`・`DS_SYNC_GITHUB_TOKEN`）は、**環境変数 → トークンのファイル**の順に読みます（ファイルから読むのはこの 4 つだけ。`GITHUB_TOKEN`・`NOTION_DATA_SOURCE_ID` は環境変数からしか読まない）（ファイルは `set-tokens.sh` が保存したもの。[9.2](#92-トークン個人に紐づかないもの環境変数かファイル)）。
 
 | 環境変数 | 使うコマンド | 中身 |
 |---|---|---|
@@ -340,7 +358,7 @@ node <skill>/sync/ds-sync.mjs run（作業フォルダ DS_SYNC_HOME の platform
 | `DS_SYNC_BASELINE_REF`・`DS_SYNC_BASELINE_REPO`・`DS_SYNC_BASELINE_PATH` | pr-check | 任意。state を git で管理しているときの、基準の ref・リポジトリ・その中の state の場所（オプションの代わり） |
 | `DS_SYNC_TOKENS_FILE` | すべて・set-tokens.sh | トークンのファイル（既定 `~/.config/ds-sync/tokens.env`。`~` を展開する）。作業フォルダの外に置く（[9.2](#92-トークン個人に紐づかないもの環境変数かファイル)） |
 | `DS_SYNC_LOCK_MAX_HOURS` | run | ロックを「動いている」とみなす時間（既定 6）。開始からこれより経ったロックは、その pid のプロセスがあっても古いとして引き継ぐ（pid の再利用に備える）。照合が 6 時間より長くかかるなら延ばす |
-| `DS_SYNC_STATE_LIMIT` | check | 全組み合わせで回す状態数の上限（既定 256。超えたらペアワイズ） |
+| `DS_SYNC_STATE_LIMIT` | テンプレートを実行するもの（run・check・pr-check・draft-allowlist.mjs） | 全組み合わせで回す状態数の上限（既定 256。超えたらペアワイズ。0 や数でない値は 256、負の数はそのまま使うので必ずペアワイズになる。起動したときに読む） |
 | `DS_SYNC_CONFIG` | すべて | 作業フォルダの `platforms.json` の代わりに読む設定ファイル（テスト・別の設定で試すとき） |
 | `DS_SYNC_STATE_DIR` | すべて | 作業フォルダの `state/` の代わりに使う状態のフォルダ（手元の確認で、定期の照合の state を書き換えないため。テスト） |
 
@@ -391,7 +409,8 @@ CI で動かすときだけ使う環境変数は [15](#15-ci-で使う場合の�
 
 ### 6.1 Figma の読み取り（`lib/figma.mjs`）
 
-1. `fetchPublished`：`GET /v1/files/:key/component_sets` と `GET /v1/files/:key/components` の 2 回で、公開済みの部品と公開日時を取る。set の中の variant は除き、set として数える。`skipPages` のページは除く。
+1. `fetchPublished`：`GET /v1/files/:key/component_sets` と `GET /v1/files/:key/components` の 2 回で、公開済みの部品と公開日時を取る。set の中の variant は除き、set として数える。`skipPages` のページは除く（テンプレートが指すものは 2 で読む）。
+   - 通信（`get`）：トークンは最初 `X-Figma-Token` で送り、401・403 なら `Authorization: Bearer` に切り替える（以後そのまま）。429・5xx は `retry-after`（無ければ 5 秒。最大 60 秒）だけ待って送り直す。合わせて最大 4 回。Notion（`lib/notion.mjs` の `call`）は 429・5xx で `retry-after`（無ければ 2 秒。上限なし）だけ待ち、合わせて最大 5 回。
 2. `fetchSnapshot`：公開済みの部品と、テンプレートが指す未公開の部品を、`GET /v1/files/:key/nodes?ids=…` で 20 件ずつ（depth なし＝レイヤーまで）読む。
 3. 部品ごとに `makeComponent`（property の正規化とハッシュ）、`variantKeysOf`（variant の一覧）、`layersOf`（名前で探せるレイヤー）を作る。
 4. `carryRenames`：前回の snapshot と比べ、ノード ID が同じで名前が変わったものに `renamedFrom` を付ける。
@@ -400,12 +419,15 @@ CI で動かすときだけ使う環境変数は [15](#15-ci-で使う場合の�
 ### 6.2 テンプレートを集める（`lib/templates.mjs`・`lib/run/cli.mjs`）
 
 1. `collectTemplates`：`figma.config.json` の `include`・`exclude` でファイルを集め、公式 CLI の `parseRawFile` で読む。`figma connect parse` と同じ処理なので、**Figma に公開される内容と同じもの**が得られる（ヘッダーの url・component・source、`documentUrlSubstitutions` の置換、実行する JavaScript）。
-2. `nodeIdOf`：url からノード ID を取り出す。同じノードを指すテンプレートが 2 つあれば `duplicate_template`。
+   - ファイルの選び方は CLI の glob ではなく ds-sync の簡単なもの（`globToRegExp`。`*` と `**` だけ）。`figma.config.json` のあるフォルダから探し、`node_modules` とドットで始まるフォルダは見ない。
+   - 読むのは `.ts`・`.tsx`・`.js` だけ。`*.figma.batch.json`（アイコン）は接続の数を数えるだけで中は読まない。CLI の `isRawTemplate` が偽のファイル（パーサーを使う方式）は黙って飛ばす（その部品は `unmapped`）。
+   - `parseRawFile` が失敗したもの、node-id の無い url のものは `unreadable` に入る。要対応の数には入らず（その部品は `unmapped`）、check の出力の「読めないテンプレート」と、ラチェットの `template_unreadable`（[6.8](#68-ラチェットcheckmjs-の-issuekeyregressionscommandsmjs-の-prcheckcommand)）にだけ出る。
+2. `nodeIdOf`：url からノード ID を取り出す。同じノードを指すテンプレートが 2 つあれば `duplicate_template`（照合するのは、ファイルを名前順に並べて最後のもの）。
 3. `buildManifest`：各テンプレートを全状態で実行し（6.3〜6.5）、コード側の API（6.6）と合わせて、判定に渡す形（manifest）にする。
 
 ### 6.3 状態を作る（`lib/run/states.mjs`）
 
-- `figmaDimensions`：snapshot の property 定義から「次元」を作る。VARIANT は全選択肢、BOOLEAN は true・false、TEXT は空文字と空でない文字、INSTANCE_SWAP は代表の 1 つ、SLOT は中身ありと空。テンプレートが入れ子のレイヤーの property を読んだら（`findInstance(…).getEnum`）、その対応表のキーも次元に加える。
+- `figmaDimensions`：snapshot の property 定義から「次元」を作る。VARIANT は全選択肢、BOOLEAN は true・false、TEXT は空文字と空でない文字、INSTANCE_SWAP は代表の 1 つ、SLOT は中身ありと空。テンプレートが入れ子のレイヤーの property を読んだら、`getEnum` なら対応表のキー（2 つ以上のとき）、`getBoolean` なら true・false を次元に加えて回し直す（`execute.mjs` の `executeTemplate`。最初の 1 回を含めて合わせて最大 3 回（`MAX_ROUNDS`）。3 回目で見つかった入れ子の次元は回さない）。
 - `enumerateStates`：全組み合わせが上限（`DS_SYNC_STATE_LIMIT`、既定 256）以下なら全部。超えたら、どの 2 つの値の組も 1 回は通るペアワイズに、「全部オン」「全部オフ」から 1 つずつ変えた状態を足す。`run.mode` に記録する。
 - 「出力に効いているか」（`figma_prop_unused`）を判定するため、ある property の値**だけ**が違う状態の組を必ず作る（ペアワイズのときは、覆う状態から 1 つずつ変えた状態も回す）。
 
@@ -413,42 +435,58 @@ CI で動かすときだけ使う環境変数は [15](#15-ci-で使う場合の�
 
 - `runnableSource`・`compileTemplate`：CLI のテストにある実行の約束（`require('figma')` だけ使える、最後の `export default` を `return` にした関数）に合わせて JavaScript を組み立て、`node:vm` の `Script` にする。JavaScript として読めなければ、その部品の `template_error`（ほかの部品は続ける）。
 - `executeTemplate`：別の V8 コンテキストで、1 状態 1 秒まで実行する。例外・時間切れ・モックに無い API（`MockUnsupported`）は `template_error`。
-- `makeFigma`：テンプレートが使う `figma` オブジェクトを作る。`figma.selectedInstance` の `getEnum`・`getBoolean`・`getString`・`getInstanceSwap`・`getSlot`、`findInstance`・`findText`・`findConnectedInstances`・`findLayers`、`figma.properties.children`、`figma.code`、`figma.helpers.*` など。
+- `makeFigma`：テンプレートが使う `figma` オブジェクトを作る。`figma.selectedInstance` の `getEnum`・`getBoolean`・`getString`・`getInstanceSwap`・`getSlot`、`findInstance`・`findText`・`findConnectedInstances`・`findLayers`、`figma.properties.children`、`figma.code`、`figma.helpers.react.*` など。
+  - モックに無いもの：`figma.helpers.swift.renderChildren`・`figma.helpers.kotlin.renderChildren`・`figma.value`・`selectedInstance.executeTemplate()`・`getPropertyValue` で INSTANCE_SWAP・SLOT を読むこと・`figma.properties.children` に配列以外を渡すことは `MockUnsupported`（`template_error`）。InstanceHandle に無い名前を読むと、警告（`run.warnings`）を残して `undefined` を返す。SwiftUI のテンプレートで新しい API を使うなら、先にモックに足す（`lib/run/figma-mock.mjs`）。
   - **読み取りを記録する**：メソッド・property 名・そのときの値・対応表のキー・キーがあったか。「Figma の property を読んでいるか」「対応表に Figma の値がすべてあるか」は、この記録で判定する。
   - renderProp などのヘルパーは、CLI の `dist/react/parser_template_helpers.js` の関数をそのまま使う（作り直さない）。
   - 入れ子のレイヤーは snapshot の `layers` から探し、見つかったインスタンスで読む property は、その部品の snapshot の定義で確かめる。
 
 ### 6.5 出力を読む（`lib/run/read-output.mjs`）
 
-- `figma.code` の結果（コード例の文字列）を、React・RN は TypeScript の `createSourceFile`（TSX）、SwiftUI は tree-sitter-swift で読む。
-- 状態ごとに、一番外側の要素（呼び出し）の名前、書いた props（引数ラベル）と値、子要素があるかを記録する。読めなければ `template_output_unreadable`。
+- `figma.code` の結果（コード例の文字列）を、React・RN は TypeScript の `createSourceFile`（TSX）、SwiftUI は tree-sitter-swift で読む。どちらで読むかは `codeCheck` ではなく、テンプレートの `language`（`swift` かどうか）で決まる。
+- 読む前に、入れ子のインスタンス・slot・読めなかった部分を目印（`FCC_INSTANCE`・`FCC_SLOT`・`FCC_ERROR`。JSX では `<FCC_INSTANCE />`、Swift では識別子）に置き換える（`renderSections`）。
+- 状態ごとに、一番外側の要素（呼び出し）だけを読み、`{ root, args: [{ prop, value }], children, spread, positional, trailingClosures, problems }` を記録する（`readOutput`）。読めなければ `template_output_unreadable`。
+  - `root`：要素（呼び出し）の名前。`args`：書いた props（Swift は引数ラベル）と値。`children`：子要素があるか。`spread`：`{...props}` の展開があるか。`positional`：ラベルの無い引数の数（Swift）。`trailingClosures`：後置クロージャの数（Swift）。
+  - 値は 3 つに分ける。`literal`（文字列・数値・真偽値・Swift の `.case`。値だけの `prop` は `true`）、`absent`（`prop={undefined}`・`{null}`・`nil`：書いてあるが値が無い）、`expression`（それ以外。関数・JSX・変数・目印を含む文字列・Swift の文字列の補間）。
 
 ### 6.6 コード側（`lib/code/*`）
 
 - 対象は、`source=` がそのプラットフォームの `repo` の GitHub の URL で、ファイルがあり、出力の一番外側の要素が `component=` のテンプレート（`lib/templates.mjs` の `buildManifest`）。`source=` が別のリポジトリを指していると、コードは照合しない。
-- `index.mjs` の `READERS` が、`platforms.json` の `codeCheck` で reader を選ぶ。どの reader も同じ形を返す：`{ [templateId]: { status, props: { [名前]: Set<値> | null }, required, functions, own, signatures, … } }`。
-- `typescript.mjs`：テンプレートの `source=` のファイルを TypeScript のプログラムとして読み、`component=` の部品の props の型を型チェッカーで解決する。props ごとに、省略できるか、受け付ける値（文字列・数値・boolean の union）、関数型か、リポジトリで宣言したものか（node_modules から継承したものでないか）、union のメンバー（判別共用体）を読む。型を読むには、そのリポジトリの依存（`npm ci`）が入っている必要がある（入っていなければ `code_unresolved` の参考になり、誤検出はしない）。
-- `swift-source.mjs`（SwiftUI）：ビルドせずに（Swift のツールチェーンは要らない）、テンプレートの `source=` のファイル（無ければ、同じモジュールのうち部品の名前を含むファイルだけ）を tree-sitter-swift で読む。部品の型の `init`（`minimumAccessLevel` 以上。既定 public。型の extension・同じモジュールのプロトコルの extension の init も含む）ごとに、引数ラベル・既定値の有無（宣言の ` = …`）・引数の型（enum ならその case。入れ子の型・typealias はたどる。クロージャか）を読む。コンパイラが書く init（struct の memberwise init、enum の `init?(rawValue:)`、同じモジュールの親クラスから受け継ぐ init）も組み立てる。読めないもの（マクロ、別のモジュールの型・親クラス、extension しか無い型、`#if` の中の保存プロパティ、tree-sitter のエラー）は `code_unresolved` の参考にし、要対応にしない（[13](#13-限界と推定している点)）。中身と限界はファイルの先頭のコメント。
-- `imports.mjs`：テンプレートの `imports` を、React・RN はリポジトリと同じモジュール解決（package.json の types / main、`figma.config.json` の `importPaths`、tsconfig の `paths`）で探し、名前がその export にあるかを型チェッカーで確かめる。Swift はモジュール名が `Package.swift` の product・target か `Sources/` のフォルダ名か Apple のフレームワークかを確かめる（どれも無いリポジトリでは参考の `import_unresolved`）。
+- `index.mjs` の `READERS` が、`platforms.json` の `codeCheck` で reader を選ぶ。どの reader も同じ形を返す（新しい言語の reader もこの形にする）：
+  - `status`：`ok`・`missing`（ファイルが無い）・`no-export`（部品の書き出しが無い）・`unresolved`（読み切れない。`reason` つき）・`not-component`（呼び出せない書き出し）。`ok` 以外は、`no-export` が `code_export_missing`、`unresolved` が参考の `code_unresolved` になり、ほかはコードを照合しない。
+  - `props`：`{ [名前]: Set<受け付ける値> | null }`。`null` は値を問わない。
+  - `info`：`{ [名前]: { own, function } }`。`own` はリポジトリで宣言したものか、`function` は関数型（コールバック・クロージャ）か。
+  - `signatures`：呼び出しの形（union のメンバー・init）ごとの `{ params, required, own, requiredPositional?, indexed? }`。`params` は受け取る props、`required` は省略できない props、`own` は `code_prop_unmapped` の対象になる props、`requiredPositional` は既定値の無いラベルなしの引数の数（Swift）。`signatures` が無いか空なら、必須の判定をしない（Swift で init の宣言の一部が読めないとき、TypeScript で部品が props を受け取らないとき）。
+  - `indexed`：`[key: string]` のような添字の型を持つか。持つと、書いた prop がコードに無くても `code_prop_missing` にしない。
+- `typescript.mjs`：テンプレートの `source=` のファイルを TypeScript のプログラムとして読み、`component=` の部品の props の型を型チェッカーで解決する。props ごとに、省略できるか（`?` が無いもの。`key`・`ref` は除く）、受け付ける値（文字列と真偽値のリテラルの union だけを集める。`string`・`number` や数値のリテラル、オブジェクトなどが 1 つでも混ざれば「値を問わない」）、関数型か（undefined・null を除いた全部のメンバーが呼び出せる型）、リポジトリで宣言したものか（node_modules から継承したものでないか）、union のメンバー（判別共用体）を読む。型を読むには、そのリポジトリの依存（`npm ci`）が入っている必要がある（入っていなければ `code_unresolved` の参考になり、誤検出はしない）。
+- `swift-source.mjs`（SwiftUI）：ビルドせずに（Swift のツールチェーンは要らない）、tree-sitter-swift で読む。読むのは、テンプレートの `source=` のファイルと、同じモジュールの中で `struct`・`class`・`enum`・`actor`・`protocol`・`extension`・`typealias` の後に部品（とたどる型）の名前を書いたファイル（文字列で探してから読む）。モジュールは、`Sources/<Target>` の下ならそのフォルダ、そうでなければリポジトリ全体。`.build`・`Pods`・`Carthage`・`DerivedData`・`node_modules`・`*Tests`・ドットで始まるフォルダなどは見ない。部品の型の `init`（`minimumAccessLevel` 以上。既定 public。型の extension・同じモジュールのプロトコルの extension の init も含む）ごとに、引数ラベル・既定値の有無（宣言の ` = …`）・引数の型（enum ならその case。入れ子の型・typealias はたどる。クロージャか）を読む。コンパイラが書く init（struct の memberwise init、enum の `init?(rawValue:)`、同じモジュールの親クラスから受け継ぐ init）も組み立てる。読めないもの（マクロ、別のモジュールの型・親クラス、extension しか無い型、`#if` の中の保存プロパティ、tree-sitter のエラー）は `code_unresolved` の参考にし、要対応にしない（[13](#13-限界と推定している点)）。中身と限界はファイルの先頭のコメント。
+- `imports.mjs`：テンプレートの `imports` を、React・RN はリポジトリと同じモジュール解決（package.json の types / main、`figma.config.json` の `importPaths`、tsconfig の `paths`）で探し（`importPaths` は platforms.json の `figmaConfig` ではなく、リポジトリ直下の `figma.config.json` から読む）、名前がその export にあるかを型チェッカーで確かめる。Swift はモジュール名が `Package.swift` の product・target か `Sources/` のフォルダ名か Apple のフレームワークかを確かめる（どれも無いリポジトリでは参考の `import_unresolved`）。
 
 ### 6.7 判定（`lib/check.mjs`）
 
-`checkPlatform({ snapshot, manifest })` が部品ごとに判定し、`issues`・`allowed`・`notes` に振り分けます。ルールは [7](#7-判定のルール要対応になるもの)。`describeIssue` が日本語の文言を作り、Notion と Issue に使います。
+`checkPlatform({ snapshot, manifest })` が部品ごとに判定し、`issues`・`allowed`・`notes` に振り分けます。ルールは [7](#7-判定のルール要対応になるもの)。`describeIssue`（1 件）・`describeIssues`（一覧。重なった kind を 1 行にまとめる）が日本語の文言を作り、標準出力・Notion・Issue に使います。
 
 ### 6.8 ラチェット（`check.mjs` の `issueKey`・`regressions`、`commands.mjs` の `prCheckCommand`）
 
-- `issueKey`：不一致を見分ける値。種類・prop・値・side・欠けた状態（`when`）・メッセージを含む。同じ種類でも別の prop なら別物。
+- `issueKey`：不一致を見分ける値。`kind`・`side`・`prop`・`props`・`values`・`figmaProp`・`message`・`template`・`when` をつなぎ、あるときだけ `layer`・`in`・`method`・`root`・`module`・`from` を足す。これ以外のフィールドはすべて入らない（例：`candidates`・`states`・`of`・`sample`・`component`・`sometimes`・`to`・`renamedTo`・`file`・`reason`・type_mismatch の Figma 側の型 `figma`）。そのため、Figma 側の型だけが変わった `type_mismatch` は「増えた」にならない。同じ種類でも別の prop・別の欠けた状態なら別物。issue に新しいフィールドを足してキーに含めるときは、`extra` と同じく「あるときだけ足す」にする（そうしないと、古い基準と比べたとき全部が「増えた」になる）。
 - `regressions(baseline, current)`：基準になく、今の照合にあるものを返す。1 件でもあれば pr-check は終了コード 1。
+  - 見るのは今の `drift`・`orphan` の部品の issues。
+  - 基準で `in_sync` か `drift` だった部品が `unmapped` になると、`template_removed` として返す。
+  - 基準に無く、新しく読めなくなったテンプレート（`unreadable`）は、`id: "-"` の `template_unreadable` として返す。
+- 判定のルール（`check.mjs`）を変えても、`run` は「変化あり」にしない（比べるのは Figma の公開日時・各リポジトリの commit・platforms.json だけ）。ルールを変えたら `run --full` で基準の state を作り直す。そうしないと、pr-check と次の run が、変えたルールの分を「増えた」と出す。
 - 基準（report と snapshot）は、既定で作業フォルダの `state/`（前回の照合の結果）から読む。比べる側（ブランチ）のツリーの中身は基準にならないので、変更の中で判定を緩められない。state が無ければ止める。
 - state を git で管理している場合だけ、`--baseline-ref` の commit から `git show` で読める（`lib/baseline.mjs`。読めなければ止める。作業フォルダの state には戻らない）。[9.1](#91-実行のしかた) の補足。
 - `run` の「増えたずれ」「解消したずれ」も、同じ `regressions` で前回の report と比べる（`lib/runner.mjs` の `compareReports`）。
 
 ### 6.9 出力（`notion.mjs`・`issues.mjs`・`ui-mappings.mjs`・`parse-check.mjs`）
 
-- **Notion**：1 行 = 1 部品。列は [9.3](#93-notion-に作るデータ項目出し先に-notion-を使うとき)。同期キー（行の内容のハッシュ）が変わった行だけ更新する。人が書く列（担当・メモ）には触らない。
-- **Issue**：要対応の部品ごとに、そのプラットフォームのリポジトリに 1 件（ラベル `ds-sync`）。本文の目印 `<!-- ds-sync:<id> -->` で既存の Issue を探し、指紋（fingerprint）が変われば本文を更新、解消したら閉じる。
+- **Notion**：1 行 = 1 部品（snapshot の部品と report の結果を合わせたもの）。行は `Node ID` の列で見分ける。列は [9.3](#93-notion-に作るデータ項目出し先に-notion-を使うとき)。同期キー（行の内容のハッシュ）が変わった行だけ更新する。人が書く列（担当・メモ）には触らない。Figma からもテンプレートからも消えた部品の行は残る（ゴミ箱に移すのは、解消した `allowlist:` の行だけ）。
+- **Issue**：要対応の部品（`drift`・`orphan`、どの部品にも当たらない許容リストのキーの `allowlist:<キー>` の行）ごとに、そのプラットフォームのリポジトリに 1 件（ラベル `ds-sync`。`--platform <id>` で絞れる）。本文に 2 つの目印を入れる。
+  - `<!-- ds-sync:<プラットフォームの id>:<ノード ID か allowlist:キー> -->`：既存の Issue を探す。
+  - `<!-- ds-sync-fingerprint:<fingerprint> -->`：本文にこの指紋が無ければ本文を書き換える。指紋は `hash({ id, Figma の部品の hash, issues })`（`allowlist:` の行は `hash({ key, issues })`）なので、Figma の部品の property の定義が変わるだけでも書き換わる。`orphan` の行には指紋が無いので、`issues` を動かすたびに本文を書き換える。
+  - 要対応が消えたら（と、`allowlist:` の行が消えたら）コメントを付けて閉じる。report から消えた部品（Figma から消え、テンプレートも無い）の Issue は閉じない。
 - **ui-mappings**：`figma connect publish` は、Figma の画面で手作業で付けた接続を上書きせず警告だけ出す。その警告を読み、部品をまとめて Issue にする（アイコンは `*.figma.batch.json` で見分ける）。
-- **parse-check**：CLI の parse の結果と、ds-sync が読んだテンプレートの数・重複・ラベル・言語・リンク先・実行する JavaScript が一致するかを見る（公開されるものと照合したものが同じであることの確認）。
+- **parse-check**：CLI の parse の結果（`figma connect parse` の JSON）と、ds-sync が読んだテンプレートを突き合わせる（公開されるものと照合したものが同じであることの確認）。見るのは、数（テンプレート＋アイコン）、別の Figma ファイルを指していないか、重複、ラベル、言語、パーサーを使わない方式か（`isParserless`）、リンク先のファイルがあるか、実行する JavaScript が同じか、parse の結果に出てこないテンプレートが無いか。1 つでも違えば終了コード 1。
 
 ## 7. 判定のルール（要対応になるもの）
 
@@ -458,10 +496,10 @@ CI で動かすときだけ使う環境変数は [15](#15-ci-で使う場合の�
 |---|---|
 | `unaccounted` | Figma の property を、テンプレートがどの状態でも読んでいない（許容リストに無い） |
 | `figma_prop_unused` | 読んではいるが、その値だけが違う状態どうしで、出力（コード・入れ子の参照・imports・metadata）が一度も変わらない |
-| `missing_prop` | テンプレートが読む property が Figma に無い（入れ子のインスタンスで読んだものは、その部品の定義で確かめ、`layer` を付ける） |
+| `missing_prop` | テンプレートが読む property が Figma に無い（入れ子のインスタンスで読んだものは、そのインスタンスの部品が snapshot にあるときだけ、その部品の定義で確かめ、`layer` を付ける。`findText` で読んだものは除く） |
 | `type_mismatch` | 読み方の種類が違う（VARIANT を getString で読む など） |
 | `option_added` / `option_removed` | Variant の値とテンプレートの対応表が合わない |
-| `missing_layer` | テンプレートが名前で探すレイヤーが、どの状態にも無い（一部の variant にだけあるもの、slot の中身は除く） |
+| `missing_layer` | テンプレートが名前で探すレイヤーが、どの状態にも無い（一部の variant にだけあるものは除く。SLOT の property を持つ部品、Figma に無い variant の組み合わせの状態、レイヤーを記録していない snapshot では判定しない） |
 | `component_renamed` | ノード ID が同じで Figma の部品名が変わった（許容リストの `$renamed` で解消） |
 | `orphan` | テンプレートの指すノードが Figma に無い |
 
@@ -482,20 +520,37 @@ CI で動かすときだけ使う環境変数は [15](#15-ci-で使う場合の�
 | 種類 | 条件 |
 |---|---|
 | `template_error` | 実行できない状態がある（読めない JavaScript、例外、時間切れ、モックに無い API） |
-| `template_output_unreadable` | 出力のコード例を構文として読めない |
+| `template_output_unreadable` | 出力のコード例を構文として読めない（対応表に Figma の値が無く `getEnum` が外れた状態は数えない。`option_added` が理由を言うため） |
 | `duplicate_template` | 同じノードを指すテンプレートが複数ある |
-| `stale_allow` | 許容した項目が、Figma・コードにもう無い。キーがどの部品にも当たらない。`$roots` の要素をもう出していない |
+| `stale_allow` | 許容した項目が、Figma・コードにもう無い。キーが、そのプラットフォームでテンプレートのある部品のどれにも当たらない（`allowlist:<キー>` の行になる。テンプレートの無い Figma の部品の名前も当たらない）。`$roots` の要素をもう出していない。キーが部品の古い名前（`renamedFrom`）で当たっている（許容は効かせたまま、`renamedTo` を付けて知らせる） |
 | `allow_pending_resolved` | 「Figma の対応待ち」の props に対応する property が Figma にできた |
 | `allow_invalid` | 許容リストの書き方の誤り |
 | `template_removed`（pr-check・run の増えたずれのみ） | 基準では接続していた部品のテンプレートが消えた |
+| `template_unreadable`（pr-check・run の増えたずれのみ） | 基準に無く、新しく読めなくなったテンプレート（`parseRawFile` の失敗・node-id の無い url）。照合では要対応の数に入らず、その部品は `unmapped` になる |
 
 **参考（要対応にしない）**：`code_value_extra`（コードの方が値が多い）、`code_unresolved`（依存が入っていない。Swift のソースで読めないもの＝マクロ・別のモジュールの型など）、`code_prop_function_skipped`、`code_prop_other_signature`（使っていない union のメンバー・init）、`code_required_unjudged`（`{...props}` の展開などで判定しなかった状態）、`code_not_compared`、`import_unresolved`、`allow_unneeded`、`figma_prop_unjudged`（判定しなかった Figma の property。全状態で例外、値が 1 つだけ、比べる組が無い）。
 
 **誤報を避けるための決まり**
 
-- 一部の状態だけで例外になる部品は、最後まで動いた状態で判定する。全状態で失敗したときだけ「使っていない」の判定を止める（その部品は `template_error` で要対応）。
+- 一部の状態だけで例外になる部品は、最後まで動いた状態で判定する。全状態で失敗したときは、「使っていない」の判定（参考の `figma_prop_unjudged` に回す）と、出力・一番外側の要素・imports・コード側の判定をすべて止める（その部品は `template_error` で要対応）。
 - union の props（init が複数）は、テンプレートが書いた props を受け取れる形のうち、渡していない props が一番少ない形で判定する。
 - 必須の判定は、状態ごとに union のメンバーか init のどれか 1 つで呼べれば一致。
+
+**テンプレート ↔ コードの比べ方（`check.mjs` の `checkRoot`・`checkCode`・`checkRequired`・`checkUnmapped`）**
+
+入力は、状態ごとの出力の読み取り（[6.5](#65-出力を読むlibrunread-outputmjs)）と、reader の結果（[6.6](#66-コード側libcode)）です。コードと比べるのは、出力の一番外側の要素が `component=` の部品になっている状態だけです。
+
+1 の `checkRoot` は、コードを読むかどうかに関係なく、`component=` があり動いた状態があれば必ず走ります（`source=` が別のリポジトリを指していても `code_root_mismatch` は出る）。2〜6 はコードを読めたときだけです。
+
+コードを比べないとき：`source=` が自分のリポジトリのファイルを指していなければ、コードは読まない（どの状態も別の要素を出しているときだけ、参考の `code_not_compared`。`$code` の許容はそのまま「許容した差分」にする）。リンク先のファイルが無ければ `source_missing`、部品の書き出しが無ければ `code_export_missing`、読み切れなければ参考の `code_unresolved`、呼び出せない書き出し（`not-component`）なら何も出さない。この 4 つのときは、`$code` の許容は「許容した差分」にも `stale_allow` にもならない。
+
+1. **一番外側の要素**（`checkRoot`）：`component=` と違う要素を出す状態は、要素ごとに `code_root_mismatch`（`when` つき）。許容リストの `$roots` にある要素は除く。
+2. **書いた prop**：コードの `props` に無ければ `code_prop_missing`（`indexed` のときは出さない）。候補（`candidates`）は、リポジトリで宣言した props のうち、どの状態でも書いていないもので、名前が近いもの（`similarName`：大文字小文字と英数字以外を無視して比べ、`is`・`has`・`show` の接頭辞を外して同じ、3 文字以上で一方が他方を含む、または編集距離が長い方の 4 分の 1 以下（最低 1））。
+3. **書いた値**：値が `literal` のときだけ、コードの受け付ける値（`props[名前]`）と比べる。受け付ける値が `null`（値を問わない）なら比べない。Swift は enum の case（`.case`）だけを比べる（文字列・数値は `ExpressibleBy…Literal` の型でも受け付けるため）。受け付けなければ `code_value_missing`。
+4. **コードの方が多い値**：Figma の VARIANT と同じ名前（大文字小文字・`_`・`-`・空白を無視）の prop で、全部の状態でリテラルを書いているときだけ、書いていない文字列の値を参考の `code_value_extra` にする。
+5. **必須**（`checkRequired`）：2 で `code_prop_missing` が 1 つでも出た部品は判定しない。TEXT の property が空の状態は除く。`{...props}` の展開か後置クロージャがある状態は判定せず、参考の `code_required_unjudged` にまとめる。残りの状態ごとに、書いた props を全部受け取れる形（`indexed` の形は何でも受け取れる）のうち、必須（`required`）を全部渡していて、ラベルなしの引数が `requiredPositional` 以上あるものがあれば一致。受け取れる形が 1 つも無い状態（union の別々のメンバーの props を混ぜて書いたなど）は判定しない（何も出さない）。受け取れる形はあるが、どれも必須が足りなければ、足りない数が一番少ない形の不足分を、prop ごとに `code_required_missing` にする（欠けた状態の条件を `when`、その数を `states`/`of`、例を `sample` に入れる）。`absent` の値は「渡していない」、子要素があれば `children` を渡したと数える。ほかの状態では書いているのに一部で欠けるものには `sometimes` を付ける（renderProp は false・空文字・undefined を出さないため）。ラベルなしの引数が足りないときは prop の名前の代わりに `(ラベルなしの引数)` と出す。
+6. **渡していない props**（`checkUnmapped`）：どれかの状態で書いた props（`absent` と `children` を含む）を「使った」とする。使う形は、書いた props を全部受け取れる形（無ければ全部の形）のうち、関数型でない未使用の `own` が一番少ないもの。その形の `own` のうち使っていないものを、関数型なら参考の `code_prop_function_skipped` に、許容リストの `$code` にあれば「許容した差分」に、それ以外は `code_prop_unmapped` にする。ほかの形にだけある未使用の props は参考の `code_prop_other_signature`。`$code` に書いた prop をコードが宣言していなければ `stale_allow`。
+7. **表示のまとめ方**（`describeIssues`）：同じ部品・同じ prop で `code_required_missing` と `code_prop_unmapped` が両方出たときは、人向けの文言（check・pr-check・run の標準出力、Notion、Issue）では 1 行にまとめる。`report.json` とラチェットには両方とも残る。
 
 ## 8. 許容リスト
 
@@ -512,12 +567,17 @@ CI で動かすときだけ使う環境変数は [15](#15-ci-で使う場合の�
       "style": "文字列だけなら code-only"
     },
     "$roots": { "Chip": "ラベルが無いときは Chip だけを出すため" },
-    "$renamed": "古い Figma の部品名（改名を確認したとき）"
+    "$renamed": "古い Figma の部品名（改名を確認したとき。配列でもよい）"
   }
 }
 ```
 
-- **区分**：`code-only`（コードにしか無く、Figma に出す予定もない）、`pending-figma`（Figma の対応待ち。`figmaProperty`、省略時は似た名前の property が Figma にできたら `allow_pending_resolved`）。
+- **読み方**（`lib/templates.mjs` の `parseAllowlist`）：部品のキーの中で、`$code`・`$roots`・`$renamed` 以外の `$` で始まるキーは読み飛ばし（`$Code` のような打ち間違いも黙って飛ばす）、それ以外は Figma の property の許容として読む。理由は文字列か `{ "reason": "…" }`。`$code` の中の各 prop の値が文字列なら `code-only`。
+- **当て方**（`check.mjs` の `checkPlatform`）：その部品に当たるキー（Figma の部品名・テンプレートの component 名・ノード ID・Figma の古い名前）の中身を全部合わせて使う。古い名前で当たったキーは、許容を効かせたまま `stale_allow`（`renamedTo` つき）で知らせる。
+- **Figma 側の許容**は、`unaccounted` と `figma_prop_unused` の両方を消す。テンプレートがその property を使うようになっても、要らなくなったとは知らせない（`allow_unneeded` は `$code` だけ）。その property が Figma から消えたら `stale_allow`。
+- **`allow_invalid`** になるのは、区分の誤り、`$roots` がオブジェクトでない、`$renamed` が文字列（か文字列の配列）でない、の 3 つ。許容リストが JSON として読めないと、照合全体が例外で止まる（終了コード 1）。
+
+- **区分**：`code-only`（コードにしか無く、Figma に出す予定もない）、`pending-figma`（Figma の対応待ち。`figmaProperty` の property、省略時は同じ名前（大文字小文字・空白・記号を無視、先頭の `is`・`has`・`show` を外して同じ）の property が Figma にできたら `allow_pending_resolved`）。
 - **全部品に効く書き方は無い**：`"*"` などは効かず、`stale_allow` になる。テンプレートから引数が消えたことを隠さないため。
 - **許容リストそのものも監査する**：古い項目・当たらないキー・誤った区分はずれになる。
 - `node <skill>/sync/scripts/draft-allowlist.mjs [--repo <id>=<dir> …]` で、今のずれから案（理由の下書き・区分、人が見るべき点は `$review`）を作業フォルダの `proposals/`（`allowlist-draft.json` と、人の判断が要るものの表 `allowlist-review.md`）に作れる。案は各リポジトリに書き込まないので、人が見て写す。よく出る props の理由（`KNOWN`）と、許容せずテンプレートで直すもの（`TEMPLATE_FIXES`）の表は、汎用の例だけが入っているので、導入先の DS に合わせて育てる。
@@ -553,7 +613,7 @@ node <skill>/sync/ds-sync.mjs run               # 変化があれば照合し、
 | 通信（`--offline` で飛ばす） | Figma の REST API にトークンで届くか（公開済みの一覧を 1 回読む）、Notion のデータソースが読めるか。プロキシや許可リストで止められていれば、その旨と「実行環境で api.figma.com・api.notion.com への通信を許可する」を出す |
 | 照合の状態 | 作業フォルダの `state/` に前回の結果があるか（無ければ「次の run が初回の照合になる」。要対応にはしない） |
 
-**`run [--full] [--no-notion] [--fail-on-new-drift] [--repo <id>=<dir> …]`** は、[3](#3-全体の流れ) の 0〜6 を順に行います。
+**`run [--full] [--no-notion] [--fail-on-new-drift] [--repo <id>=<dir> …]`** は、[3](#3-全体の流れ) の 0〜7 を順に行います。
 
 - **変化の見方**：Figma はライブラリの公開日時（`state/publish-index.json`）、各リポジトリは commit（`state/run-index.json`。取ってくるものは `git ls-remote` の GitHub の main、`dir`・`--repo` で渡した手元のものはそのフォルダに触れた最後の commit）と `platforms.json` の中身を、前回の run の値と比べます。どれも同じなら照合せず、**作業フォルダのファイルを何も書き換えません**（動いている間の `.run.lock` だけは作って消す）。公開していない Figma の編集と、手元の commit していない変更は「変化」に入らないので、ときどき（例：月に 1 回、テンプレートや許容リストを手で変えた後）は `--full` で回します。
 - **取ってくるもの**：照合に進むと決まったら、取ってくる対象（`dir`・`--repo` で渡していないもの）のうち、次のどれかに当たるものだけを `.platforms/<id>` に取り直します（GitHub の main の浅い clone。package-lock.json があれば `npm ci`）。当たらないものは前回の取得分（と node_modules）をそのまま使います。`--full` でも同じです（commit が同じなら中身も同じため）。
@@ -739,7 +799,7 @@ REST API 用のプランアクセストークンは Code Connect の書き込み
 ### 10.6 初回の照合
 
 13. `node <skill>/sync/ds-sync.mjs doctor` を動かし、「要対応」を直し方に沿って直す（必須の項目がすべて OK になるまで）。
-14. `node <skill>/sync/ds-sync.mjs run` を動かす。初回は前回の記録が無いので、変化の有無に関わらず各リポジトリを取ってきて全部を照合し、作業フォルダの `state/` を作る（今あるずれはすべて「増えた」として要約に出る）。Notion の環境変数があれば全部の行ができる。
+14. `node <skill>/sync/ds-sync.mjs run` を動かす。初回は前回の記録が無いので、変化の有無に関わらず各リポジトリを取ってきて全部を照合し、作業フォルダの `state/` を作る（今あるずれはすべて「増えた」として要約に出る）。Notion のトークンとデータソースの ID があれば全部の行ができる。
 15. 出たずれを見て、テンプレート・Figma・コードを直す。直せないものだけ、`node <skill>/sync/scripts/draft-allowlist.mjs`（場所の決まりは run と同じ。案は `~/ds-sync/proposals/` に出る）の案を見て、理由付きで各リポジトリの許容リストに写す。**許容リストは最小に**する。直したら `run --full` で照合し直す。
 16. プラットフォームを足したときは、`platforms.json` と Notion の列を足して `run`（`platforms.json` が変わったので照合まで進む）。そのプラットフォームで `pr-check` を使うのは、その後にする（基準にそのプラットフォームの結果が無いと、今あるずれがすべて「増えた」扱いになる）。
 17. 導入先の DS に対する、ずれ方のパターンのテストを書く（[12.2](#122-導入先で書くずれ方のパターンのテスト)。任意）。
@@ -754,10 +814,10 @@ REST API 用のプランアクセストークンは Code Connect の書き込み
 |---|---|
 | プラットフォームを増やす（同じ言語） | 作業フォルダの `platforms.json` に足す（`run` が `.platforms/<id>` に取ってくる。手元の clone を使うなら `dir`）。そのリポジトリに figma.config.json・許容リストを置き、Notion の列も足す |
 | 新しい言語（Kotlin・Vue など）に対応する | `lib/code/<言語>.mjs` に reader を作り、`lib/code/index.mjs` の `READERS`（と imports なら `IMPORT_READERS`）と、`lib/config.mjs` の `CODE_CHECK_KINDS`（platforms.json の `codeCheck` として受け付ける値）に登録する。返す形は 6.6 と同じにする。出力の読み取りは `lib/run/read-output.mjs` にその言語のパーサーを足す。テンプレートのヘルパーが言語ごとにあるなら `lib/run/figma-mock.mjs` の `figma.helpers` に足す。`doctor` の確かめる項目は `lib/doctor.mjs` |
-| ルールを足す・厳しさを変える | `lib/check.mjs` の `checkPlatform`（判定）・`describeIssue`（文言）・`issueKey`（ラチェットの見分け）。参考扱いにするなら `notes` に入れる。`test/run-templates.mjs`（と導入先のパターンのテスト）に、直す前に落ち直した後に通るテストを足す |
+| ルールを足す・厳しさを変える | `lib/check.mjs` の `checkPlatform`（判定）・`describeIssue`（文言）・`issueKey`（ラチェットの見分け）。参考扱いにするなら `notes` に入れる。`test/run-templates.mjs`（と導入先のパターンのテスト）に、直す前に落ち直した後に通るテストを足す。ルールを変えても `run` は「変化あり」にしないので、変えたら `run --full` で基準の state を作り直す（[6.8](#68-ラチェットcheckmjs-の-issuekeyregressionscommandsmjs-の-prcheckcommand)） |
 | 状態の数を変える | `DS_SYNC_STATE_LIMIT`、または `lib/run/states.mjs` の `figmaDimensions`（TEXT の代表値など） |
 | モックの挙動を変える（Figma の実行系の推定を直す） | `lib/run/figma-mock.mjs`。推定している点は README の 13 に書き、テストを足す |
-| Figma の別ファイル・別ページを除く | `platforms.json` の `fileKey`・`skipPages` |
+| Figma の別ファイル・別ページを除く | `platforms.json` の `fileKey`・`skipPages`（`skipPages` は公開済みの一覧から外すだけで、テンプレートが指す部品は読む。外すなら `lib/figma.mjs` の `fetchSnapshot`） |
 | 照合の間隔 | スキルを動かすスケジュール（実行環境の機能）。ときどき `run --full` を混ぜる |
 | 「変化あり」の見方を変える | `lib/runner.mjs` の `decide`（と、各リポジトリの commit の読み方は `lib/checkout.mjs` の `localHead`・`remoteHead`） |
 | どのリポジトリを取り直すか | `lib/checkout.mjs` の `needsFetch` |
@@ -792,7 +852,7 @@ REST API 用のプランアクセストークンは Code Connect の書き込み
 
 - **いつ呼ぶか**：`run` が照合を終えた後（照合しなかった回は呼ばなくてよい）。スキルの「A. 定期の照合」の後ろに足すか、別の予約実行にする。スキルの決まりでは Issue の起票は人の許可が要るので、定期の照合で起票させるなら、導入先がそれをスキルの役目として `PROJECT.md` に書き、SKILL.md の例外にも足す。
 - **トークン**：個人に紐づかないもの（GitHub App、組織のマシンユーザーの fine-grained token）を `DS_SYNC_GITHUB_TOKEN` にする（権限は対象のリポジトリの Issues: Read and write）。個人のトークンにすると、Issue が個人の名前で立つ。
-- **二重に立てない・自動で閉じる**：本文の目印（`<!-- ds-sync:<id> -->`）で既存の Issue を探し、要対応の中身の指紋（`fingerprint`）が変わったときだけ本文を書き換える。要対応が消えたら閉じる。この仕組みを変えるときは `lib/issues.mjs` とテスト（`test/outputs.mjs`）を一緒に直す。
+- **二重に立てない・自動で閉じる**：本文の目印（`<!-- ds-sync:<プラットフォームの id>:<ノード ID> -->`）で既存の Issue を探し、本文の `<!-- ds-sync-fingerprint:… -->` と指紋（`fingerprint`。Figma の部品の hash も含む）が違うときだけ本文を書き換える。要対応が消えたら閉じる（report から消えた部品の Issue は閉じない。[6.9](#69-出力notionmjsissuesmjsui-mappingsmjsparse-checkmjs)）。この仕組みを変えるときは `lib/issues.mjs` とテスト（`test/outputs.mjs`）を一緒に直す。
 - **中身**：本文は `describeIssue`（`lib/check.mjs`）の文言。直し方の案（どこを直すか）を足すなら、スキルの「B. 4」の表の考え方を本文に入れる。ラベル（`ds-sync`）や担当の割り当ては `lib/issues.mjs` の起票の部分で変える。
 - **Notion と使い分ける**：Notion は部品ごとの状態の一覧、Issue は直す作業の単位。両方を使う場合、Notion の「メモ」に Issue の URL を人が書くと行き来しやすい。
 
@@ -802,7 +862,7 @@ REST API 用のプランアクセストークンは Code Connect の書き込み
 
 - **対象にしやすいもの**：
   - `option_added` / `option_removed`：テンプレートの対応表に Variant の値を足す・消す
-  - `missing_prop` / `code_prop_missing` で、似た名前の候補が 1 つだけ出ているもの：テンプレートの名前を候補に直す（改名の確認は人のレビューで）
+  - `code_prop_missing` で、似た名前の候補（`candidates`）が 1 つだけ出ているもの（`missing_prop` には候補が付かない。同じ部品で `missing_prop` と `unaccounted` が対になって出たものは改名の候補として扱える）：テンプレートの名前を候補に直す（改名の確認は人のレビューで）
   - `stale_allow` / `allow_pending_resolved`：許容リストから古い項目を消す
   - `import_missing` で、正しいモジュールが分かるもの
 - **対象にしないもの**：`unaccounted`・`code_prop_unmapped`（意図して書かないのかは人が決める）、`template_error`、Figma を直すべきもの（Figma の変更は PR にできない）。
@@ -817,7 +877,7 @@ REST API 用のプランアクセストークンは Code Connect の書き込み
 - **PR のゲート**：各リポジトリの CI で `pr-check` を必須のチェックにすると、前回の照合よりずれを増やす変更をマージ前に止められる（[15](#15-ci-で使う場合の補足)）。基準の state をどこから読むかを決める（`--baseline-repo`・`--baseline-ref`）。
 - **Figma の公開をきっかけに動かす**：一定の間隔で `run` する代わりに、Figma の Webhook（ライブラリの公開のイベント）を受けて `run` を動かすと、公開から照合までの時間が短くなる。受け口（サーバー）は導入先が用意する。
 - **Code Connect の公開を自動にする**：テンプレートが main に入ったら、各リポジトリの CI で `figma connect publish` を動かす（Figma CLI 用のトークンは CI の secret に置く）。公開した内容と照合した内容が同じことは `parse-check` で確かめられる。
-- **ルールで決められる範囲を広げる**：後置クロージャ（`@ViewBuilder content` など）の必須の判定、enum でない値（struct の `static let`）の照合、部品を差し替える property（INSTANCE_SWAP）で値が 1 つしかないものの比べ方。どれも今は「判定しなかった（参考）」に回っている（[13](#13-限界と推定している点)）。
+- **ルールで決められる範囲を広げる**：後置クロージャ（`@ViewBuilder content` など）の必須の判定、enum でない値（struct の `static let`）の照合、部品を差し替える property（INSTANCE_SWAP）で値が 1 つしかないものの比べ方。後置クロージャは参考の `code_required_unjudged`、値が 1 つしかない INSTANCE_SWAP は参考の `figma_prop_unjudged` に回っている。enum でない型（struct の `static let` など）の引数は「値を問わない」として、何も出さずに受け付けている（参考にも出ない。[13](#13-限界と推定している点)）。
 - **ほかの言語**：Jetpack Compose・Vue などの reader を足す（[11](#11-カスタマイズの勘所) の表）。
 - **知らせ方**：`run` の要約を Slack などに送る（増えたずれ・解消したずれだけ）。
 - **ずれの傾向を見る**：Notion のデータベースにビュー（要対応だけ・プラットフォームごと・担当ごと）を作る。ルールで決まった割合（判定しなかったものの割合）を記録して、ルールを足す目安にする。
@@ -841,6 +901,8 @@ REST API 用のプランアクセストークンは Code Connect の書き込み
 | `test/shell.mjs` | スキルのシェルのスクリプトを文字として読み、macOS 標準の bash 3.2 でも読める書き方か（`$NAME` のすぐ後ろに ASCII でない文字を書かず `${NAME}` にしている）を確かめる |
 
 ルールを変えたら、**直す前のコードで落ち、直した後で通る**テストを必ず足してください。
+
+`code_export_missing`・`source_missing`・`duplicate_template`・`template_removed`・`template_unreadable` を起こすテストは、まだ含まれていません。これらの判定を変えるときは、先にテストを足してください。
 
 ### 12.2 導入先で書く、ずれ方のパターンのテスト
 
@@ -866,8 +928,8 @@ fixture のテストは「ds-sync の仕組みが正しいか」を見ます。�
 | テンプレート | 対応表から値を 1 つ消す | `option_added` |
 | テンプレート | 読んだ property を出力に使わない | `figma_prop_unused` |
 | テンプレート | imports のモジュール名を打ち間違える | `import_missing` |
-| コード | props の名前を変える／値を消す | `code_prop_missing` / `code_value_missing` |
-| コード | 省略できない props を足す | `code_required_missing` |
+| コード | props の名前を変える／値を消す | 名前：旧名の `code_prop_missing` と新名の `code_prop_unmapped`（名前が近ければ候補に新名が付く。新名が関数型なら参考の `code_prop_function_skipped`）／値：`code_value_missing` |
+| コード | 省略できない props を足す | `code_required_missing` と `code_prop_unmapped`（関数型なら前者だけ。表示は 1 行にまとめるが、`regressions` には両方出る） |
 | 許容リスト | もう無い prop を許容したままにする | `stale_allow` |
 | リファクタ | 型を別ファイルに移す（API は同じ） | 増えた不一致 0 件 |
 
@@ -942,13 +1004,13 @@ process.exit(failed ? 1 : 0);
 
 **置き場所**：照合を動かすエージェントのスキルの場所に、`skills/ds-sync/` をフォルダごとコピーします（中に `sync/` があるので、`SKILL.md` だけでは動かない）。例：Claude Code なら `~/.claude/skills/ds-sync/`（[10.1](#101-スキルを追加する)）。スキルを登録できるほかのエージェントでも、このフォルダを登録すれば使えます。その後、依存をスキルのフォルダの中に入れます（`npm ci --prefix <skill>/sync --ignore-scripts`）。スキルのフォルダには導入先の値も状態も置かないので、更新するときはフォルダを入れ替えて依存を入れ直すだけです。導入先の値と状態は作業フォルダ（`DS_SYNC_HOME`、既定 `~/ds-sync`）にあります（[0](#0-中身と置き場所スキルのフォルダ作業フォルダ各プラットフォームのリポジトリ)）。
 
-**2 つの使い方**
+**3 つの使い方**
 
 | 使い方 | 起動のしかた | エージェントがすること |
 |---|---|---|
 | 定期の照合 | スキルを定期的に動かす（エージェントの予約実行など。間隔は導入先が決める） | `doctor` で実行環境を確かめ、`run` を 1 回呼ぶ（全部見る日は `run --full`）。`run` の標準出力から報告を作る。state は作業フォルダに残る（エージェントは commit も移動もしない）。人には質問しない |
 | 初回セットアップ | 「ds-sync をセットアップして」と頼む（作業フォルダが無い・doctor に要対応があるときも） | 依存・作業フォルダ・`platforms.json` を用意し、各リポジトリを確かめ、トークンは人に `set-tokens.sh` を実行してもらい、Notion は `notion-setup`。`doctor` が通ったら初回の `run` と定期実行の案内（[10](#10-初回セットアップ)） |
-| 手元の確認と修正 | 「ずれていないか見て」「この要対応を説明して」「直して」などと頼む | `DS_SYNC_STATE_DIR` で一時フォルダを使って `check` し（作業フォルダの state を書き換えない）、ずれの種類ごとに直す場所を示す。人が選んだ場所を直し、もう一度照合する。前回の照合と比べるときは `pr-check` |
+| 手元の確認と修正 | 「ずれていないか見て」「この要対応を説明して」「直して」などと頼む | 作業フォルダの `state/` を一時フォルダに複製し、`DS_SYNC_STATE_DIR` でその一時フォルダを使って `check` し（作業フォルダの state を書き換えない。複製する state が無ければ先に `snapshot`）、ずれの種類ごとに直す場所を示す。人が選んだ場所を直し、もう一度照合する。前回の照合と比べるときは `pr-check` |
 
 **決めておくこと**（作業フォルダの [PROJECT.md](PROJECT.md) に書く）
 
@@ -966,10 +1028,14 @@ LLM による第 2 段階の見直しは、配布物には入っていません�
 
 - コード例の型そのもの（tsc・swift build にはかけない。名前と値だけを比べる）、式の中身（`onPress={() => {}}` は「渡している」とだけ数える）
 - 既定値の変更、見た目だけの変更（色・余白・配置）
-- slot の中身にしか無いレイヤー、関数で探すレイヤー（`findConnectedInstances`・`findLayers` の条件）
+- SLOT の property を持つ部品のレイヤー（slot の中身かもしれないので判定しない）、関数で探すレイヤー（`findConnectedInstances`・`findLayers` の条件）
 - ペアワイズで回す部品で、多くの property がそろったときだけ起きる違い
 - 全状態で例外になっている部品の、ほかのずれ（`template_error` が出続けるので見逃しにはならない）
-- ライブラリに公開していない Figma の編集と、手元の commit していない変更は、`run` の「変化あり」に入らない。`run --full` で拾う（`--full` を回す間隔を延ばすほど、気づくのが遅れる）
+- パーサーを使う方式のテンプレート（`figma.connect(...)` で書いたものなど）の中身。その部品は `unmapped` になり、`parse-check` はそれを問題にして終了コード 1 で終わる（ds-sync はパーサーを使わない方式だけを前提にしている）
+- 呼び出せない書き出し（クラスのコンポーネントなど。reader の `not-component`）の props。何も出さない
+- Swift で、enum でない型（struct の `static let` など）の引数の値。「値を問わない」として受け付ける（参考にも出ない）
+- TypeScript で、数値のリテラルの union（`1 | 2 | 3`）の値。「値を問わない」として受け付ける
+- ライブラリに公開していない Figma の編集、照合から外したページ（`skipPages`）にあってテンプレートが指す部品の公開（公開日時の記録は外したページを除いた一覧から作る）、手元の commit していない変更は、`run` の「変化あり」に入らない。`run --full` で拾う（`--full` を回す間隔を延ばすほど、気づくのが遅れる）
 
 **Swift のソースで読めないもの**（`swift-source`。どれも判定せず `code_unresolved` の参考に倒し、要対応にしない）
 

@@ -110,7 +110,8 @@ description: Figma のライブラリの部品・Code Connect のテンプレー
 - 定期の照合で残している作業フォルダの `state/` を書き換えないため、手元の確認は**作業用の状態のフォルダ**で行う：
   作業フォルダの `state/` を一時フォルダに複製し（無ければ空のフォルダ）、以降のコマンドに
   `DS_SYNC_STATE_DIR=<その一時フォルダ>` を付ける。
-- 既定は、複製した snapshot をそのまま使う（Figma に問い合わせない）。
+- 既定は、複製した snapshot をそのまま使う（Figma に問い合わせない）。複製する state が無かった（空のフォルダ）ときは
+  snapshot が無いので、`check` は「スナップショットがありません」で止まる。先に下の `snapshot` を実行する。
 - 最新で見たいときは、同じ `DS_SYNC_STATE_DIR` を付けて `node <skill>/sync/ds-sync.mjs snapshot` を実行する
   （`FIGMA_TOKEN` が要る）。
 
