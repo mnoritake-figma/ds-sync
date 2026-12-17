@@ -1,0 +1,99 @@
+// Where ds-sync keeps what belongs to one installation, and platforms.json (its setup).
+//
+// The skill's folder (this sync/ and SKILL.md) holds only code: it is replaced when the skill is
+// updated. Everything else lives in the work folder, DS_SYNC_HOME (default ~/ds-sync):
+//   $DS_SYNC_HOME/platforms.json     the setup              (DS_SYNC_CONFIG overrides)
+//   $DS_SYNC_HOME/state/             snapshot, report, …    (DS_SYNC_STATE_DIR overrides)
+//   $DS_SYNC_HOME/.platforms/<id>    the fetched repositories
+//   $DS_SYNC_HOME/proposals/         allowlist drafts (scripts/draft-allowlist.mjs)
+// `~` is expanded in all of these (and in "dir" and --repo). Relative DS_SYNC_* paths are taken from
+// the current directory; a relative "dir" in platforms.json from the work folder.
+// Settings are read when a command runs, not when a module is imported, so the tests can import the
+// commands without a work folder.
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+/** This skill's sync/ folder (where ds-sync.mjs and platforms.example.json are). */
+export const syncDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+export const DEFAULT_HOME = "~/ds-sync";
+
+/** `~` and `~/…` → the user's home folder (HOME of `env`, so the tests can use a temporary one). */
+export function expandHome(p, env = process.env) {
+  if (typeof p !== "string") return p;
+  if (p !== "~" && !p.startsWith("~/")) return p;
+  return path.join(env.HOME || os.homedir(), p.slice(1));
+}
+
+/** The work folder, as given (for messages: "~/ds-sync" stays readable) and resolved. */
+export const homeSpec = (env = process.env) => env.DS_SYNC_HOME || DEFAULT_HOME;
+export const homeDir = (env = process.env) => path.resolve(expandHome(homeSpec(env), env));
+export const configPath = (env = process.env) => path.resolve(env.DS_SYNC_CONFIG ? expandHome(env.DS_SYNC_CONFIG, env) : path.join(homeDir(env), "platforms.json"));
+export const stateDirOf = (env = process.env) => path.resolve(env.DS_SYNC_STATE_DIR ? expandHome(env.DS_SYNC_STATE_DIR, env) : path.join(homeDir(env), "state"));
+export const platformsDirOf = (env = process.env) => path.join(homeDir(env), ".platforms");
+export const proposalsDirOf = (env = process.env) => path.join(homeDir(env), "proposals");
+
+/** How to make the work folder (doctor and the error of a missing platforms.json). */
+export const setupHint = (env = process.env) =>
+  env.DS_SYNC_CONFIG
+    ? `cp ${path.join(syncDir, "platforms.example.json")} ${env.DS_SYNC_CONFIG}`
+    : `mkdir -p ${homeSpec(env)} && cp ${path.join(syncDir, "platforms.example.json")} ${homeSpec(env).replace(/\/+$/, "")}/platforms.json`;
+
+/** Values still in the template's `<…>` form (copied from platforms.example.json and not filled in). */
+function placeholders(value, at = "") {
+  if (typeof value === "string") return /<[^<>]+>/.test(value) ? [`${at}: ${value}`] : [];
+  if (Array.isArray(value)) return value.flatMap((v, i) => placeholders(v, `${at}[${i}]`));
+  if (value && typeof value === "object")
+    return Object.entries(value)
+      .filter(([k]) => !k.startsWith("$"))
+      .flatMap(([k, v]) => placeholders(v, at ? `${at}.${k}` : k));
+  return [];
+}
+
+export function loadConfig(env = process.env) {
+  const file = configPath(env);
+  if (!fs.existsSync(file)) {
+    throw new Error(
+      `${file} がありません。作業フォルダを作り、ひな形をコピーして導入先の値（Figma のファイルキー・リポジトリ）を書いてください: ${setupHint(env)}（README の「初回セットアップ」）。`,
+    );
+  }
+  const config = JSON.parse(fs.readFileSync(file, "utf8"));
+  const left = placeholders(config);
+  if (left.length) throw new Error(`${file} に、ひな形の値（<…>）が残っています:\n- ${left.join("\n- ")}`);
+  if (!config.fileKey || !Array.isArray(config.platforms) || !config.platforms.length) {
+    throw new Error(`${file} に fileKey と platforms（1 つ以上）を書いてください（README の 4.1）。`);
+  }
+  for (const p of config.platforms) {
+    for (const k of ["id", "name", "repo", "codeCheck"]) if (!p[k]) throw new Error(`${file}: platforms の ${p.id ?? "(id なし)"} に ${k} がありません。`);
+  }
+  return config;
+}
+
+/** Has the platform a local folder written in platforms.json ("dir")? checkout-platforms.mjs and run do not fetch these. */
+export const hasDir = (p) => typeof p.dir === "string";
+
+/**
+ * Where each platform's repository is read from, in this order:
+ *   1. `--repo <id>=<dir>` on the command line (relative to the current directory)
+ *   2. `"dir"` in platforms.json (absolute, or relative to the work folder; e.g. a clone you already have)
+ *   3. `$DS_SYNC_HOME/.platforms/<id>` (where run and checkout-platforms.mjs fetch it)
+ */
+export function platformDirs(config, { args = [], env = process.env } = {}) {
+  const home = homeDir(env);
+  const given = {};
+  args.forEach((a, i) => {
+    if (a !== "--repo") return;
+    const [id, ...rest] = String(args[i + 1] ?? "").split("=");
+    if (!id || !rest.length) throw new Error(`--repo は <id>=<dir> の形で渡す: ${args[i + 1]}`);
+    given[id] = path.resolve(expandHome(rest.join("="), env));
+  });
+  const dirs = {};
+  for (const p of config.platforms) {
+    if (given[p.id]) dirs[p.id] = given[p.id];
+    else if (hasDir(p)) dirs[p.id] = path.resolve(home, expandHome(p.dir, env));
+    else dirs[p.id] = path.join(platformsDirOf(env), p.id);
+  }
+  for (const [id, dir] of Object.entries(given)) dirs[id] ??= dir;
+  return dirs;
+}

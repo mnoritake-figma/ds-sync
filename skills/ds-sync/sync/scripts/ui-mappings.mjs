@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Run after `figma connect publish ... 2>&1 | tee publish.log` in a platform's repository.
-//   node sync/scripts/ui-mappings.mjs publish.log [--repo <owner/name>]
+//   node <skill folder>/sync/scripts/ui-mappings.mjs publish.log [--repo <owner/name>]
 // Without --repo / GITHUB_REPOSITORY / a token it only prints what it found. With them it opens,
 // updates or closes one issue in that repository (DS_SYNC_GITHUB_TOKEN or GITHUB_TOKEN, Issues: write).
 // No npm install needed: only Node built-ins.

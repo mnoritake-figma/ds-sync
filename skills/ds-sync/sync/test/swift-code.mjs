@@ -7,7 +7,8 @@
 // To check your own Swift repository the way a developer changes it (edit the code, rebuild the
 // symbol graph on macOS with scripts/symbol-graph.sh, and see that ds-sync reports the change),
 // write pattern tests for your design system: see README 12.
-//   node sync/test/swift-code.mjs
+//   node <skill folder>/sync/test/swift-code.mjs（npm test --prefix <skill folder>/sync で全部）
+import "./isolate.mjs";
 import { checkRequired } from "../lib/check.mjs";
 import { readSwiftSymbolGraph } from "../lib/code/swift-symbolgraph.mjs";
 import path from "node:path";

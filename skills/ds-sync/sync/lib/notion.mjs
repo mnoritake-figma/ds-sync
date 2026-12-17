@@ -52,7 +52,7 @@ export function rowFor({ id, config, report, snapshot }) {
 
 /**
  * The columns are described in README 9.3; the database must exist with them (this only writes rows).
- * `snapshot`: the Figma snapshot of the same run (ds-sync.mjs passes sync/state/figma-snapshot.json).
+ * `snapshot`: the Figma snapshot of the same run (ds-sync.mjs passes figma-snapshot.json of the state folder).
  */
 export async function syncNotion({ config, report, snapshot }) {
   const dataSource = process.env.NOTION_DATA_SOURCE_ID;
@@ -60,7 +60,7 @@ export async function syncNotion({ config, report, snapshot }) {
     console.log("::notice::NOTION_TOKEN か NOTION_DATA_SOURCE_ID が無いので Notion への書き出しを飛ばします。");
     return null;
   }
-  if (!snapshot) throw new Error("Figma のスナップショット（sync/state/figma-snapshot.json）がありません。先に snapshot を実行してください。");
+  if (!snapshot) throw new Error("Figma のスナップショット（state の figma-snapshot.json）がありません。先に snapshot を実行してください。");
 
   const existing = new Map();
   let cursor;

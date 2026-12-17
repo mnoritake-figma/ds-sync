@@ -1,0 +1,13 @@
+// Imported first by every test file: HOME and the work folder (DS_SYNC_HOME) point into a temporary
+// folder, so no test reads or writes the real ~/ds-sync. DS_SYNC_CONFIG and DS_SYNC_STATE_DIR from
+// the shell are dropped too (a test that needs them sets its own).
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+
+export const testHome = fs.mkdtempSync(path.join(os.tmpdir(), "ds-home-"));
+process.env.HOME = testHome;
+process.env.DS_SYNC_HOME = path.join(testHome, "ds-sync");
+for (const k of ["DS_SYNC_CONFIG", "DS_SYNC_STATE_DIR", "DS_SYNC_BASELINE_REF", "DS_SYNC_BASELINE_REPO", "DS_SYNC_BASELINE_PATH"]) delete process.env[k];
+// git without the user's global settings needs an identity for the commits some tests make.
+for (const [k, v] of Object.entries({ GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.com", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.com" })) process.env[k] ??= v;

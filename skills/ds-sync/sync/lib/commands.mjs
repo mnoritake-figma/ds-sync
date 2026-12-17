@@ -2,35 +2,32 @@
 // (ds-sync.mjs checks them first), since the checker imports @figma/code-connect and TypeScript.
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
-import { baselineRef, readBaseline } from "./baseline.mjs";
+import { baselinePath, baselineRef, readBaseline } from "./baseline.mjs";
 import { checkPlatform, describeIssue, describeIssues, regressions, STATUS } from "./check.mjs";
-import { platformDirs } from "./config.mjs";
+import { expandHome, homeDir, platformDirs, stateDirOf } from "./config.mjs";
 import { carryRenames, diffSnapshots, fetchPublished, fetchSnapshot, publishIndex, SNAPSHOT_FORMAT, snapshotFromCaptures } from "./figma.mjs";
 import { checkParsed } from "./parse-check.mjs";
 import { buildManifest, collectTemplates } from "./templates.mjs";
 
-const here = path.resolve(path.dirname(fileURLToPath(import.meta.url)), ".."); // sync/
-export const hubRoot = path.resolve(here, "..");
 let config;
-// sync/state/ by default; DS_SYNC_STATE_DIR (or init({ stateDir })) puts the state elsewhere (tests, a scratch run).
-export let stateDir, snapshotPath, reportPath, publishIndexPath, runIndexPath, runSummaryPath;
+// $DS_SYNC_HOME/state/ by default; DS_SYNC_STATE_DIR (or init({ stateDir })) puts the state elsewhere
+// (tests, a check by hand that must not touch the scheduled run's state). Created when first written.
+export let stateDir, snapshotPath, reportPath, publishIndexPath, runIndexPath;
 function setStateDir(dir) {
   stateDir = path.resolve(dir);
   snapshotPath = path.join(stateDir, "figma-snapshot.json");
   reportPath = path.join(stateDir, "report.json");
   publishIndexPath = path.join(stateDir, "publish-index.json");
   runIndexPath = path.join(stateDir, "run-index.json");
-  runSummaryPath = path.join(stateDir, "run-summary.json");
 }
-setStateDir(process.env.DS_SYNC_STATE_DIR || path.join(here, "state"));
+setStateDir(stateDirOf());
 
 let args = [];
 /** The settings and the command line the commands read. */
 export function init(context) {
   config = context.config;
   args = context.args ?? [];
-  setStateDir(context.stateDir ?? (process.env.DS_SYNC_STATE_DIR || path.join(here, "state")));
+  setStateDir(context.stateDir ?? stateDirOf());
 }
 const opt = (name, fallback) => {
   const i = args.indexOf(`--${name}`);
@@ -53,8 +50,8 @@ const output = (key, value) => {
   console.log(`${key}=${value}`);
 };
 
-/** Where each platform's repository is: --repo, then "dir" in platforms.json, then .platforms/<id> (lib/config.mjs). */
-export const repoDirs = () => platformDirs(config, { args, hubRoot });
+/** Where each platform's repository is: --repo, then "dir" in platforms.json, then $DS_SYNC_HOME/.platforms/<id> (lib/config.mjs). */
+export const repoDirs = () => platformDirs(config, { args });
 
 export async function snapshotCommand() {
   const previous = readJson(snapshotPath);
@@ -73,7 +70,7 @@ export async function snapshotCommand() {
     summary("::notice::FIGMA_TOKEN が無いので、保存済みのスナップショットをそのまま使います。");
     return { snapshot: previous, diff: null };
   } else {
-    throw new Error("FIGMA_TOKEN が無く、保存済みのスナップショット（sync/state/figma-snapshot.json）もありません。初回は FIGMA_TOKEN（Figma の REST API 用のトークン）を設定して実行してください。");
+    throw new Error(`FIGMA_TOKEN が無く、保存済みのスナップショット（${snapshotPath}）もありません。初回は FIGMA_TOKEN（Figma の REST API 用のトークン）を設定して実行してください。`);
   }
   carryRenames(previous, next);
   const diff = diffSnapshots(previous, next);
@@ -184,20 +181,23 @@ export function prCheckCommand() {
   const id = opt("platform");
   const p = config.platforms.find((x) => x.id === id);
   if (!p) throw new Error(`unknown platform ${id}`);
-  const repoDir = path.resolve(opt("dir", "."));
-  const repo = path.resolve(opt("baseline-repo", process.env.DS_SYNC_BASELINE_REPO ?? path.resolve(here, "..")));
-  const ref = opt("baseline-ref") ?? baselineRef({ repo, dir: repoDir });
+  const repoDir = path.resolve(expandHome(opt("dir", ".")));
+  // Default: the state in the work folder (the last run). Optional: the state in a commit of a
+  // repository where the state is kept under git (--baseline-ref, lib/baseline.mjs).
+  const ref = opt("baseline-ref") ?? baselineRef();
   let baseline;
   let snapshot;
   if (ref) {
-    ({ report: baseline, snapshot } = readBaseline({ ref, repo, platform: id }));
-    summary(`基準: ${ref} の sync/state（${repo}）`);
-  } else if (process.env.GITHUB_ACTIONS) {
-    throw new Error("基準のコミットが指定されていない（--baseline-ref か DS_SYNC_BASELINE_REF に、ベースブランチを渡す。GITHUB_BASE_REF も無い）");
+    const repo = path.resolve(expandHome(opt("baseline-repo", process.env.DS_SYNC_BASELINE_REPO || homeDir())));
+    const statePath = baselinePath({ repo, stateDir, given: opt("baseline-path", process.env.DS_SYNC_BASELINE_PATH) });
+    ({ report: baseline, snapshot } = readBaseline({ ref, repo, platform: id, statePath }));
+    summary(`基準: ${ref} の ${statePath}（${repo}）`);
   } else {
-    console.warn("::warning::--baseline-ref が無いので、作業ツリーの sync/state を基準にします（手元での確認用）");
-    baseline = readJson(reportPath)?.platforms?.[id];
+    const report = readJson(reportPath);
     snapshot = readJson(snapshotPath);
+    if (!report || !snapshot) throw new Error(`基準にする照合の結果が ${stateDir} にありません。先に run（か snapshot と check）で一度照合してください。`);
+    baseline = report.platforms?.[id];
+    summary(`基準: ${stateDir} の照合結果（${report.checkedAt ?? "日時なし"}）`);
   }
   const current = checkPlatform({ snapshot, manifest: buildManifest({ repoDir, platform: p, snapshot }) });
   const fresh = regressions(baseline, current);
@@ -215,7 +215,7 @@ export function parseCheckCommand() {
   const id = opt("platform");
   const p = config.platforms.find((x) => x.id === id);
   if (!p) throw new Error(`unknown platform ${id}`);
-  const repoDir = path.resolve(opt("dir", "."));
+  const repoDir = path.resolve(expandHome(opt("dir", ".")));
   const parsedPath = path.resolve(opt("parsed", path.join(repoDir, ".code-connect", "parsed.json")));
   const docs = readJson(parsedPath);
   if (!Array.isArray(docs)) throw new Error(`parse の結果が読めない: ${parsedPath}`);
@@ -239,6 +239,6 @@ export const commands = {
 
 export function savedReport() {
   const report = readJson(reportPath);
-  if (!report) throw new Error("照合結果（sync/state/report.json）がありません。先に check を実行してください。");
+  if (!report) throw new Error(`照合結果（${reportPath}）がありません。先に check を実行してください。`);
   return report;
 }

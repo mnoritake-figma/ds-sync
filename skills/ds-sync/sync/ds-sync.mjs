@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // ds-sync: deterministic drift check between the Figma library and the Code Connect templates
 // of the repositories listed in platforms.json. See README.md.
-//   node sync/ds-sync.mjs <doctor|run|poll|snapshot|check|pr-check|parse-check|notion|issues> [options]
+//   node <skill folder>/sync/ds-sync.mjs <doctor|run|poll|snapshot|check|pr-check|parse-check|notion|issues> [options]
+// The settings and the state are in the work folder (DS_SYNC_HOME, default ~/ds-sync; lib/config.mjs).
 // This file only parses the command, checks what a command cannot go without, and loads the
 // command: the checker itself (lib/commands.mjs) needs the npm dependencies, doctor does not.
 import path from "node:path";
@@ -20,9 +21,9 @@ async function main() {
     console.error(`usage: ds-sync <${COMMANDS.join("|")}> [options]`);
     return 2;
   }
-  const { doctor, formatDoctor, missingDependencies, preflight } = await import("./lib/doctor.mjs");
+  const { doctor, formatDoctor, installHint, missingDependencies, preflight } = await import("./lib/doctor.mjs");
   if (command === "doctor") {
-    const result = await doctor({ syncDir: here, hubRoot: path.resolve(here, ".."), args, offline: args.includes("--offline") });
+    const result = await doctor({ syncDir: here, args, offline: args.includes("--offline") });
     console.log(formatDoctor(result));
     return result.failed ? 1 : 0;
   }
@@ -35,11 +36,11 @@ async function main() {
       problems.push(e.message);
     }
     const missing = missingDependencies(here);
-    if (missing.length) problems.push(`依存が入っていません（${missing.join("・")}）。npm ci --prefix sync --ignore-scripts を実行してください。`);
+    if (missing.length) problems.push(`依存が入っていません（${missing.join("・")}）。${installHint(here)} を実行してください。`);
   }
   if (problems.length) {
     for (const p of problems) console.error(`::error::${p}`);
-    console.error("（node sync/ds-sync.mjs doctor で、ほかの項目もまとめて確かめられます）");
+    console.error(`（node ${path.join(here, "ds-sync.mjs")} doctor で、ほかの項目もまとめて確かめられます）`);
     return 2;
   }
   const config = loadConfig();

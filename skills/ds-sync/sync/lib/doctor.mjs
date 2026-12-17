@@ -4,16 +4,19 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fetchable, gitRunner, remoteHead } from "./checkout.mjs";
-import { configPath, inHub, loadConfig, platformDirs } from "./config.mjs";
+import { configPath, homeDir, homeSpec, loadConfig, platformDirs, setupHint, stateDirOf } from "./config.mjs";
 
 export const REQUIRED_DEPENDENCIES = ["@figma/code-connect", "typescript", "tree-sitter", "tree-sitter-swift"];
 const NOTION_VERSION = "2025-09-03";
 const NETWORK_FIX = "実行環境で api.figma.com・api.notion.com への通信を許可する（プロキシ・許可リストの設定）";
 
-/** Packages of sync/package.json that are not installed under sync/node_modules. */
+/** Packages of the skill's sync/package.json that are not installed under its sync/node_modules. */
 export function missingDependencies(syncDir) {
   return REQUIRED_DEPENDENCIES.filter((name) => !fs.existsSync(path.join(syncDir, "node_modules", ...name.split("/"), "package.json")));
 }
+
+/** How to install them (in the skill's folder). */
+export const installHint = (syncDir) => `npm ci --prefix ${syncDir} --ignore-scripts`;
 
 /**
  * What `run` needs before it starts (the rest of doctor only warns): settings, dependencies, FIGMA_TOKEN.
@@ -27,7 +30,7 @@ export function preflight({ syncDir, env = process.env }) {
     problems.push(e.message);
   }
   const missing = missingDependencies(syncDir);
-  if (missing.length) problems.push(`依存が入っていません（${missing.join("・")}）。npm ci --prefix sync --ignore-scripts を実行してください。`);
+  if (missing.length) problems.push(`依存が入っていません（${missing.join("・")}）。${installHint(syncDir)} を実行してください。`);
   if (!env.FIGMA_TOKEN) problems.push("環境変数 FIGMA_TOKEN（Figma の REST API 用のプランアクセストークン）がありません。実行環境の環境変数に設定してください。");
   return problems;
 }
@@ -56,7 +59,7 @@ async function probe(fetchImpl, url, init) {
  * The checks. `fetch` and `git` can be replaced (tests). `offline`: no network at all (Figma, Notion,
  * git ls-remote). Returns { items: [{ status: "ok" | "ng" | "skip", name, detail, fix?, required }], failed }.
  */
-export async function doctor({ syncDir, hubRoot, args = [], env = process.env, offline = false, fetch: fetchImpl = globalThis.fetch, git = gitRunner(env), nodeVersion = process.versions.node } = {}) {
+export async function doctor({ syncDir, args = [], env = process.env, offline = false, fetch: fetchImpl = globalThis.fetch, git = gitRunner(env), nodeVersion = process.versions.node } = {}) {
   const items = [];
   const add = (status, name, detail, { fix, required = true } = {}) => items.push({ status, name, detail, ...(fix ? { fix } : {}), required });
 
@@ -64,6 +67,12 @@ export async function doctor({ syncDir, hubRoot, args = [], env = process.env, o
   const major = Number(String(nodeVersion).split(".")[0]);
   if (major >= 20) add("ok", "Node.js", `v${nodeVersion}`);
   else add("ng", "Node.js", `v${nodeVersion}（20 以上が要る）`, { fix: "Node.js 20 以上（推奨 22）を入れる" });
+
+  // the work folder (DS_SYNC_HOME): platforms.json, state/, .platforms/, proposals/
+  const home = homeDir(env);
+  if (fs.existsSync(home)) add("ok", "作業フォルダ", `${home}（DS_SYNC_HOME${env.DS_SYNC_HOME ? "" : " の既定"}）`);
+  else if (env.DS_SYNC_CONFIG) add("ok", "作業フォルダ", `${home} は無い（run・check が state/・.platforms/ を必要に応じて作る）`);
+  else add("ng", "作業フォルダ", `${home} が無い（DS_SYNC_HOME${env.DS_SYNC_HOME ? "" : " の既定"}）`, { fix: `作業フォルダを作って設定のひな形を置く: ${setupHint(env)}（README の 10.3）` });
 
   // platforms.json
   let config = null;
@@ -77,25 +86,25 @@ export async function doctor({ syncDir, hubRoot, args = [], env = process.env, o
     if (missing.length) add("ng", "platforms.json", `足りない項目: ${missing.join("、")}`, { fix: "README の 4.1 を見て書き足す" });
     else add("ok", "platforms.json", `${configPath(env)}（プラットフォーム ${config.platforms.length} 件: ${config.platforms.map((p) => p.id).join("・")}）`);
   } catch (e) {
-    add("ng", "platforms.json", e.message.split("\n").map((l) => l.trim()).filter(Boolean).join(" "), { fix: "sync/platforms.example.json を sync/platforms.json にコピーし、<…> を導入先の値にする（README の 10.2）" });
+    add("ng", "platforms.json", e.message.split("\n").map((l) => l.trim()).filter(Boolean).join(" "), { fix: `${fs.existsSync(configPath(env)) ? "" : `${setupHint(env)} でひな形を置き、`}<…> を導入先の値にする（README の 10.3）` });
   }
 
   // dependencies
   const missingDeps = missingDependencies(syncDir);
-  if (missingDeps.length) add("ng", "依存", `入っていない: ${missingDeps.join("・")}`, { fix: "npm ci --prefix sync --ignore-scripts" });
+  if (missingDeps.length) add("ng", "依存", `入っていない: ${missingDeps.join("・")}`, { fix: installHint(syncDir) });
   else add("ok", "依存", REQUIRED_DEPENDENCIES.join("・"));
 
   // each platform's repository
   if (config) {
     let dirs;
     try {
-      dirs = platformDirs(config, { args, hubRoot, env });
+      dirs = platformDirs(config, { args, env });
     } catch (e) {
       add("ng", "--repo", e.message);
       dirs = {};
     }
     const given = new Set(args.flatMap((a, i) => (a === "--repo" ? [String(args[i + 1]).split("=")[0]] : [])));
-    const remote = new Set(fetchable(config, { env }).map((p) => p.id));
+    const remote = new Set(fetchable(config).map((p) => p.id));
     for (const p of config.platforms) {
       const name = `リポジトリ ${p.id}（${p.repo}）`;
       const dir = dirs[p.id];
@@ -104,14 +113,14 @@ export async function doctor({ syncDir, hubRoot, args = [], env = process.env, o
         const figmaConfig = p.figmaConfig ?? "figma.config.json";
         if (!fs.existsSync(path.join(dir, figmaConfig))) missing.push(figmaConfig);
         if (p.codeCheck === "swift-symbolgraph" && p.symbolGraph && !fs.existsSync(path.join(dir, p.symbolGraph))) missing.push(p.symbolGraph);
-        if (missing.length) add("ng", name, `${dir} に ${missing.join("・")} が無い`, { fix: p.codeCheck === "swift-symbolgraph" ? "figma.config.json を置く。symbol graph は Mac で scripts/symbol-graph.sh を実行して commit する（README の 10.3）" : "figma.config.json を置く（README の 10.3）" });
+        if (missing.length) add("ng", name, `${dir} に ${missing.join("・")} が無い`, { fix: p.codeCheck === "swift-symbolgraph" ? "figma.config.json を置く。symbol graph は Mac で scripts/symbol-graph.sh を実行して commit する（README の 10.4）" : "figma.config.json を置く（README の 10.4）" });
         else add("ok", name, `手元: ${dir}`);
         if (p.allowlist && !fs.existsSync(path.join(dir, p.allowlist)))
           add("ng", `許容リスト ${p.id}`, `${p.allowlist} が無い（空として照合する）`, { fix: "templates/allowlist.json をその場所にコピーする", required: false });
         if (p.codeCheck === "typescript" && fs.existsSync(path.join(dir, "package.json")) && !fs.existsSync(path.join(dir, "node_modules")))
           add("ng", `依存 ${p.id}`, "node_modules が無い（コード側の型を読めず、参考の code_unresolved になる）", { fix: `${dir} で npm ci --ignore-scripts（run が取ってくるリポジトリには自動で入る）`, required: false });
       } else if (given.has(p.id) || !remote.has(p.id)) {
-        add("ng", name, `${dir ?? "（場所なし）"} が無い`, { fix: given.has(p.id) ? "--repo に渡した場所を確かめる" : "platforms.json の dir を確かめる" });
+        add("ng", name, `${dir ?? "（場所なし）"} が無い`, { fix: given.has(p.id) ? "--repo に渡した場所を確かめる" : `platforms.json の dir を確かめる（絶対パスか、作業フォルダ ${homeSpec(env)} からの相対パス）` });
       } else if (offline) {
         add("skip", name, `手元に無い（${dir}）。--offline なので取得できるかは確かめない`);
       } else if (remoteHead(p, { git })) {
@@ -162,7 +171,7 @@ export async function doctor({ syncDir, hubRoot, args = [], env = process.env, o
   }
 
   // state
-  const stateDir = path.resolve(env.DS_SYNC_STATE_DIR || path.join(syncDir, "state"));
+  const stateDir = stateDirOf(env);
   const report = path.join(stateDir, "report.json");
   if (fs.existsSync(report)) {
     let at = "?";

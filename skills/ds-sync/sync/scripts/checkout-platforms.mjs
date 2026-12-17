@@ -1,23 +1,23 @@
 #!/usr/bin/env node
-// platforms.json に並べたリポジトリのうち、照合役のリポジトリにあるもの（"dir" を書いたもの、GITHUB_REPOSITORY と同じもの）以外を
-// .platforms/<id> に取ってくる（main の浅い clone）。取ってくるリポジトリは platforms.json にだけ書く。
+// platforms.json に並べたリポジトリのうち、"dir" を書いていないものを、作業フォルダの .platforms/<id>
+// （$DS_SYNC_HOME/.platforms/<id>）に取ってくる（main の浅い clone）。取ってくるリポジトリは platforms.json にだけ書く。
+// run も中で同じことをするので、ふだんは使わない（取ってくるところだけを動かしたいとき用）。
 //
-//   node sync/scripts/checkout-platforms.mjs [--out <dir>] [--install] [--codecheck <kind>] [--pair-branch <branch>]
+//   node <スキルのフォルダ>/sync/scripts/checkout-platforms.mjs [--out <dir>] [--install] [--codecheck <kind>] [--pair-branch <branch>]
 //
-//   --out <dir>             取ってくる先（既定は照合役のルートの .platforms。ds-sync.mjs が --repo を省いたときに読む場所）
+//   --out <dir>             取ってくる先（既定は $DS_SYNC_HOME/.platforms。ds-sync.mjs が --repo・dir を省いたときに読む場所）
 //   --pair-branch <branch>  そのリポジトリに同じ名前のブランチがあればそれを、無ければ main を取る
-//                           （照合役と各リポジトリを同時に変えるときの確認用）
+//                           （ds-sync と各リポジトリを同時に変えるときの確認用）
 //   --codecheck <kind>      platforms.json の codeCheck がこの値のものだけを取る（例：swift-symbolgraph）
 //   --install               取ったリポジトリに package-lock.json があれば npm ci する（TypeScript の型を読むため）
 //
 // 出力：標準出力の最後の行に "--repo <id>=<dir> ..."（ds-sync.mjs にそのまま渡せる。既定の場所なら省いてもよい）。
-//       取ってきたリポジトリの一覧は標準エラーに出す。GitHub Actions では GITHUB_OUTPUT の repo_args にも書く。
+//       取ってきたリポジトリの一覧は標準エラーに出す（CI の補足は README の 15）。
 // 認証：CHECKOUT_TOKEN（他の private リポジトリを読めるトークン）か GITHUB_TOKEN。無ければ git の設定（手元の認証）のまま。
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { checkoutPlatforms, fetchable } from "../lib/checkout.mjs";
-import { loadConfig } from "../lib/config.mjs";
+import { expandHome, loadConfig, platformsDirOf } from "../lib/config.mjs";
 
 let config;
 try {
@@ -31,9 +31,7 @@ const opt = (name) => {
   const i = args.indexOf(`--${name}`);
   return i === -1 ? undefined : args[i + 1];
 };
-// 照合役のリポジトリのルートの .platforms/（ds-sync.mjs が --repo を省いたときに読む場所）
-const hubRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
-const outDir = path.resolve(opt("out") ?? path.join(hubRoot, ".platforms"));
+const outDir = path.resolve(opt("out") ? expandHome(opt("out")) : platformsDirOf());
 const done = checkoutPlatforms(fetchable(config, { onlyKind: opt("codecheck") }), {
   outDir,
   install: args.includes("--install"),

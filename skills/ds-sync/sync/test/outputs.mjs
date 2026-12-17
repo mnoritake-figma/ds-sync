@@ -1,7 +1,8 @@
 // The parts of ds-sync that talk to other services, without network (fetch is replaced):
 // Figma REST (snapshot and the short-interval check), the Notion writer, the Issue writer and the
 // publish log reader. Runs on fixtures only (no platforms.json, no other repository).
-//   node sync/test/outputs.mjs
+//   node <skill folder>/sync/test/outputs.mjs（npm test --prefix <skill folder>/sync で全部）
+import "./isolate.mjs";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";

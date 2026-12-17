@@ -13,6 +13,6 @@
     "typescript": "^5.4.0"
   },
   "scripts": {
-    "test": "node test/run-templates.mjs && node test/outputs.mjs && node test/swift-code.mjs && node test/commands.mjs && node test/checkout.mjs"
+    "test": "node test/home.mjs && node test/run-templates.mjs && node test/outputs.mjs && node test/swift-code.mjs && node test/commands.mjs && node test/checkout.mjs"
   }
 }

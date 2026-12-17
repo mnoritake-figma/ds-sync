@@ -1,8 +1,9 @@
 // Unit tests for running templates (instead of parsing them), on fixtures in
-// sync/test/fixtures/run-repo. Each fixture is a way of writing a template that a static reader
+// test/fixtures/run-repo. Each fixture is a way of writing a template that a static reader
 // misses; each test runs it in every Figma state and checks what was recorded.
 // Needs no platforms.json and no other repository: the settings are test/fixtures/platforms.json.
-//   node sync/test/run-templates.mjs
+//   node <skill folder>/sync/test/run-templates.mjs（npm test --prefix <skill folder>/sync で全部）
+import "./isolate.mjs";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
@@ -18,7 +19,7 @@ import { buildManifest, parseAllowlist } from "../lib/templates.mjs";
 const here = path.dirname(fileURLToPath(import.meta.url));
 const sync = path.resolve(here, "..");
 const fixture = path.join(here, "fixtures", "run-repo");
-// The commands read their settings from this file in the tests (not from sync/platforms.json).
+// The commands read their settings from this file in the tests (not from the work folder's platforms.json).
 process.env.DS_SYNC_CONFIG = path.join(here, "fixtures", "platforms.json");
 const fixtureConfig = JSON.parse(fs.readFileSync(process.env.DS_SYNC_CONFIG, "utf8"));
 const platform = { id: "fixture", repo: "example/fixture", figmaConfig: "figma.config.json", allowlist: "allow.json", codeCheck: "typescript" };
@@ -421,98 +422,101 @@ await test("ラチェット: 必須の prop が別の名前で増えたら、同
   assert.notEqual(issueKey({ kind: "code_required_missing", props: ["a"] }), issueKey({ kind: "code_required_missing", props: ["b"] }));
 });
 
-// ── PR の基準はベースブランチのコミットから読む ───────────────────────────────────────────
-await test("pr-check: 基準（report と snapshot）は --baseline-ref のコミットから読み、PR のツリーで書き換えた report は効かない", () => {
-  const hub = fs.mkdtempSync(path.join(os.tmpdir(), "ds-hub-"));
-  const git = (...a) => execFileSync("git", ["-C", hub, ...a], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
-  git("init", "-q", "-b", "main");
-  git("config", "user.email", "t@example.com");
-  git("config", "user.name", "t");
+// ── pr-check の基準：既定は作業フォルダの state、任意で git の commit の state ──────────────────
+await test("pr-check: 既定の基準は作業フォルダ（DS_SYNC_STATE_DIR）の state。比べる側のツリーは基準にならない。state が無ければ止まる", () => {
   const repo = workCopy();
   // fixture を、テスト用の設定（fixtures/platforms.json）の RN（ds-sync.allow.json・typescript）で照合させる
   fs.renameSync(path.join(repo, "allow.json"), path.join(repo, "ds-sync.allow.json"));
   const snap = { fileKey: "FIXTURE", source: "test", ...snapshot() };
   const rn = fixtureConfig.platforms.find((p) => p.id === "react-native");
   const baseReport = checkPlatform({ snapshot: snap, manifest: buildManifest({ repoDir: repo, platform: rn, snapshot: snap }) });
-  // main の report から Inline Enum の option_added を消しておく → PR ではそれが「増えた」ことになる
+  // 基準の report から Inline Enum の option_added を消しておく → それが「増えた」ことになる
   const strict = JSON.parse(JSON.stringify(baseReport));
   strict.results["1:1"].issues = strict.results["1:1"].issues.filter((i) => i.kind !== "option_added");
-  fs.mkdirSync(path.join(hub, "sync", "state"), { recursive: true });
-  fs.writeFileSync(path.join(hub, "sync", "state", "report.json"), JSON.stringify({ platforms: { "react-native": strict } }));
-  fs.writeFileSync(path.join(hub, "sync", "state", "figma-snapshot.json"), JSON.stringify(snap));
-  git("add", ".");
-  git("commit", "-q", "-m", "base");
-  // PR のツリーで report を緩めても（全部の不一致を書き込んでも）基準は main のまま
-  fs.writeFileSync(path.join(hub, "sync", "state", "report.json"), JSON.stringify({ platforms: { "react-native": baseReport } }));
-  const run = (args, env = {}) =>
-    spawnSync(process.execPath, [path.join(sync, "ds-sync.mjs"), "pr-check", "--platform", "react-native", "--dir", repo, ...args], { encoding: "utf8", env: { ...process.env, GITHUB_STEP_SUMMARY: "", ...env } });
-  const res = run(["--baseline-repo", hub, "--baseline-ref", "main"]);
+  const stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "ds-prstate-"));
+  fs.writeFileSync(path.join(stateDir, "report.json"), JSON.stringify({ checkedAt: "2026-01-01T00:00:00Z", platforms: { "react-native": strict } }));
+  fs.writeFileSync(path.join(stateDir, "figma-snapshot.json"), JSON.stringify(snap));
+  const run = (env) => spawnSync(process.execPath, [path.join(sync, "ds-sync.mjs"), "pr-check", "--platform", "react-native", "--dir", repo], { encoding: "utf8", env: { ...process.env, GITHUB_STEP_SUMMARY: "", ...env } });
+  const res = run({ DS_SYNC_STATE_DIR: stateDir });
   assert.equal(res.status, 1, res.stdout + res.stderr);
+  assert.match(res.stdout, new RegExp(`基準: ${stateDir.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} の照合結果（2026-01-01`));
   assert.match(res.stdout, /main より増えた不一致\n- Inline Enum \(1:1\)\n  - `Size` の値 Medium/);
-  // 照合役のリポジトリ自身の PR の形: 照合コードはベースのコミットから別のディレクトリに取り出したもの（git の外）で動かし、
-  // 基準は PR の checkout（--baseline-repo）から読む。照合コードの場所に依存しないこと
-  const extracted = fs.mkdtempSync(path.join(os.tmpdir(), "ds-base-sync-"));
-  fs.cpSync(sync, path.join(extracted, "sync"), { recursive: true, filter: (f) => !f.includes(`${path.sep}node_modules`) && !f.includes(`${path.sep}state${path.sep}`) });
-  fs.symlinkSync(path.join(sync, "node_modules"), path.join(extracted, "sync", "node_modules"));
-  const fromBase = spawnSync(process.execPath, [path.join(extracted, "sync", "ds-sync.mjs"), "pr-check", "--platform", "react-native", "--dir", repo, "--baseline-repo", hub, "--baseline-ref", "main"], { encoding: "utf8", env: { ...process.env, GITHUB_STEP_SUMMARY: "" } });
-  assert.equal(fromBase.status, 1, fromBase.stdout + fromBase.stderr);
-  assert.match(fromBase.stdout, /main より増えた不一致\n- Inline Enum/);
-  // GitHub Actions の中: 別リポジトリ（各プラットフォーム）の PR から呼ばれたら、照合役の origin/main を基準にする。
-  // 浅い checkout で origin/main がまだ無ければ、読み取りだけで 1 回取ってくる
-  const clone = fs.mkdtempSync(path.join(os.tmpdir(), "ds-hubclone-"));
-  execFileSync("git", ["clone", "-q", hub, clone]);
-  execFileSync("git", ["-C", clone, "update-ref", "-d", "refs/remotes/origin/main"]);
-  fs.writeFileSync(path.join(clone, "sync", "state", "report.json"), JSON.stringify({ platforms: { "react-native": baseReport } })); // 作業ツリーは緩めてある
-  const actions = run(["--baseline-repo", clone], { GITHUB_ACTIONS: "true", DS_SYNC_BASELINE_REF: "", GITHUB_BASE_REF: "" });
-  assert.equal(actions.status, 1, actions.stdout + actions.stderr);
-  assert.match(actions.stdout, /基準: origin\/main/);
-  assert.match(actions.stdout, /main より増えた不一致\n- Inline Enum/);
-  // 基準のコミットが読めなければ止める（作業ツリーの report にはフォールバックしない）
-  const missing = run(["--baseline-repo", hub, "--baseline-ref", "no-such-branch"], { GITHUB_ACTIONS: "true" });
-  assert.notEqual(missing.status, 0);
-  assert.match(missing.stderr, /基準のコミット no-such-branch/);
-  // 導入した直後（照合役がまだ一度も照合していない）: 基準のコミットに sync/state が無ければ、初回の照合を促して止める
-  const empty = fs.mkdtempSync(path.join(os.tmpdir(), "ds-hub-empty-"));
-  execFileSync("git", ["-C", empty, "init", "-q", "-b", "main"]);
-  execFileSync("git", ["-C", empty, "-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "init"]);
-  const first = run(["--baseline-repo", empty, "--baseline-ref", "main"], { GITHUB_ACTIONS: "true" });
-  assert.notEqual(first.status, 0);
-  assert.match(first.stderr, /基準の sync\/state\/report\.json が main.*にありません。一度 snapshot と check まで照合し/);
+  // 作業フォルダの state（DS_SYNC_HOME/state）が既定
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "ds-prhome-"));
+  fs.cpSync(stateDir, path.join(home, "state"), { recursive: true });
+  assert.equal(run({ DS_SYNC_HOME: home }).status, 1);
+  // 基準が無ければ（一度も照合していない）、先に照合するよう促して止める
+  const none = run({ DS_SYNC_HOME: fs.mkdtempSync(path.join(os.tmpdir(), "ds-prnone-")) });
+  assert.equal(none.status, 1);
+  assert.match(none.stderr, /基準にする照合の結果が .* にありません。先に run/);
 });
 
-await test("設定: platforms.json が無い・ひな形の値（<…>）が残っているときは、コピーと記入を促して止める（照合は始めない）", async () => {
+await test("pr-check（任意）: state を git で管理しているなら --baseline-ref の commit から読む。state の場所は --baseline-path か、作業フォルダの state の位置から決まる", () => {
+  const repo = workCopy();
+  fs.renameSync(path.join(repo, "allow.json"), path.join(repo, "ds-sync.allow.json"));
+  const snap = { fileKey: "FIXTURE", source: "test", ...snapshot() };
+  const rn = fixtureConfig.platforms.find((p) => p.id === "react-native");
+  const baseReport = checkPlatform({ snapshot: snap, manifest: buildManifest({ repoDir: repo, platform: rn, snapshot: snap }) });
+  const strict = JSON.parse(JSON.stringify(baseReport));
+  strict.results["1:1"].issues = strict.results["1:1"].issues.filter((i) => i.kind !== "option_added");
+  // state を git で管理している作業フォルダ（state は data/state に置いている）
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "ds-prgit-"));
+  const git = (...a) => execFileSync("git", ["-C", home, ...a], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+  git("init", "-q", "-b", "main");
+  const stateDir = path.join(home, "data", "state");
+  fs.mkdirSync(stateDir, { recursive: true });
+  fs.writeFileSync(path.join(stateDir, "report.json"), JSON.stringify({ platforms: { "react-native": strict } }));
+  fs.writeFileSync(path.join(stateDir, "figma-snapshot.json"), JSON.stringify(snap));
+  git("add", ".");
+  git("commit", "-q", "-m", "base");
+  // 作業ツリーの report を緩めても（全部の不一致を書き込んでも）基準は commit のまま
+  fs.writeFileSync(path.join(stateDir, "report.json"), JSON.stringify({ platforms: { "react-native": baseReport } }));
+  const run = (args, env = {}) =>
+    spawnSync(process.execPath, [path.join(sync, "ds-sync.mjs"), "pr-check", "--platform", "react-native", "--dir", repo, ...args], { encoding: "utf8", env: { ...process.env, GITHUB_STEP_SUMMARY: "", ...env } });
+  // --baseline-repo の既定は作業フォルダ。state の場所は、作業フォルダの state（DS_SYNC_STATE_DIR）のリポジトリの中での位置
+  const auto = run(["--baseline-ref", "main"], { DS_SYNC_HOME: home, DS_SYNC_STATE_DIR: stateDir });
+  assert.equal(auto.status, 1, auto.stdout + auto.stderr);
+  assert.match(auto.stdout, /基準: main の data\/state/);
+  assert.match(auto.stdout, /main より増えた不一致\n- Inline Enum \(1:1\)/);
+  // 別の場所のリポジトリ: --baseline-repo と --baseline-path（DS_SYNC_BASELINE_* でも同じ）
+  const given = run(["--baseline-repo", home, "--baseline-path", "data/state"], { DS_SYNC_BASELINE_REF: "main" });
+  assert.equal(given.status, 1, given.stdout + given.stderr);
+  assert.match(given.stdout, /基準: main の data\/state/);
+  // 場所を渡さず、リポジトリの外の state を使っているときは "state" を探し、無ければ --baseline-path を促して止める
+  const wrong = run(["--baseline-repo", home, "--baseline-ref", "main"]);
+  assert.notEqual(wrong.status, 0);
+  assert.match(wrong.stderr, /基準の state\/report\.json が main.*にありません。.*--baseline-path/);
+  // 浅い clone で origin/main がまだ無ければ、読み取りだけで 1 回取ってくる
+  const clone = fs.mkdtempSync(path.join(os.tmpdir(), "ds-prclone-"));
+  execFileSync("git", ["clone", "-q", home, clone]);
+  execFileSync("git", ["-C", clone, "update-ref", "-d", "refs/remotes/origin/main"]);
+  const fetched = run(["--baseline-repo", clone, "--baseline-ref", "origin/main", "--baseline-path", "data/state"]);
+  assert.equal(fetched.status, 1, fetched.stdout + fetched.stderr);
+  assert.match(fetched.stdout, /基準: origin\/main の data\/state/);
+  // 基準のコミットが読めなければ止める（作業フォルダの report にはフォールバックしない）
+  const missing = run(["--baseline-repo", home, "--baseline-ref", "no-such-branch"]);
+  assert.notEqual(missing.status, 0);
+  assert.match(missing.stderr, /基準のコミット no-such-branch/);
+});
+
+await test("設定: platforms.json が無い・ひな形の値（<…>）が残っているときは、作業フォルダの作り方とコピーを促して止める（照合は始めない）", async () => {
   const { loadConfig } = await import("../lib/config.mjs");
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ds-config-"));
-  assert.throws(() => loadConfig({ DS_SYNC_CONFIG: path.join(dir, "platforms.json") }), /platforms\.example\.json を sync\/platforms\.json にコピー/);
+  assert.throws(() => loadConfig({ DS_SYNC_CONFIG: path.join(dir, "platforms.json") }), /がありません。.*cp .*platforms\.example\.json/);
+  assert.throws(() => loadConfig({ HOME: dir }), /mkdir -p ~\/ds-sync && cp .*platforms\.example\.json ~\/ds-sync\/platforms\.json/);
   fs.copyFileSync(path.join(sync, "platforms.example.json"), path.join(dir, "platforms.json"));
   assert.throws(() => loadConfig({ DS_SYNC_CONFIG: path.join(dir, "platforms.json") }), /ひな形の値（<…>）が残っています:\n- fileKey/);
   assert.equal(loadConfig().platforms.length, fixtureConfig.platforms.length, "テストの設定は読める");
   const cli = spawnSync(process.execPath, [path.join(sync, "ds-sync.mjs"), "check", "--dry-run"], { encoding: "utf8", env: { ...process.env, DS_SYNC_CONFIG: path.join(dir, "none.json") } });
   assert.equal(cli.status, 2);
   assert.match(cli.stderr, /::error::.*platforms\.example\.json/);
-  // 各プラットフォームの場所: --repo が最優先、次に platforms.json の dir（照合役のルートから）、
-  // Actions で動いているリポジトリなら照合役のルート、それ以外は .platforms/<id>（checkout-platforms.mjs が取ってくる場所）
-  const { platformDirs, inHub } = await import("../lib/config.mjs");
-  const cfg = { platforms: [{ id: "a", repo: "o/a", dir: "." }, { id: "b", repo: "O/B" }, { id: "c", repo: "o/c" }, { id: "d", repo: "o/d", dir: "packages/d" }] };
-  const hubRoot = path.join(os.tmpdir(), "hub");
-  assert.deepEqual(platformDirs(cfg, { hubRoot, env: {} }), { a: hubRoot, b: path.join(hubRoot, ".platforms", "b"), c: path.join(hubRoot, ".platforms", "c"), d: path.join(hubRoot, "packages", "d") });
-  assert.equal(platformDirs(cfg, { hubRoot, env: { GITHUB_REPOSITORY: "o/b" } }).b, hubRoot, "動いているリポジトリと同じ repo は照合役のルート");
-  assert.equal(platformDirs(cfg, { hubRoot, args: ["check", "--repo", "a=/x/a", "--repo", "c=rel/c"], env: {} }).a, "/x/a", "--repo は dir より優先");
-  assert.equal(platformDirs(cfg, { hubRoot, args: ["--repo", "c=rel/c"], env: {} }).c, path.resolve("rel/c"), "--repo の相対パスは今のディレクトリから");
-  assert.throws(() => platformDirs(cfg, { hubRoot, args: ["--repo", "c"] }), /<id>=<dir>/);
-  assert.deepEqual(cfg.platforms.filter((p) => inHub(p, { GITHUB_REPOSITORY: "o/b" })).map((p) => p.id), ["a", "b", "d"], "checkout-platforms.mjs が取ってこないもの");
 });
 
-await test("基準の決め方: 同じリポジトリの PR は origin/<base_ref>、別リポジトリの PR は照合役の origin/main、Actions の外では指定が無ければ作業ツリー", async () => {
+await test("基準の ref: --baseline-ref が無ければ DS_SYNC_BASELINE_REF、どちらも無ければ作業フォルダの state（GitHub Actions でも同じ）", async () => {
   const { baselineRef } = await import("../ds-sync.mjs");
-  // 照合役のリポジトリ（git の checkout）と、git の外のディレクトリ（別リポジトリの PR の checkout の代わり）
-  const hub = fs.mkdtempSync(path.join(os.tmpdir(), "ds-hub-ref-"));
-  execFileSync("git", ["-C", hub, "init", "-q", "-b", "main"]);
-  const other = fs.mkdtempSync(path.join(os.tmpdir(), "ds-other-"));
-  assert.equal(baselineRef({ repo: hub, dir: hub, env: { GITHUB_ACTIONS: "true", GITHUB_BASE_REF: "release" } }), "origin/release");
-  assert.equal(baselineRef({ repo: hub, dir: other, env: { GITHUB_ACTIONS: "true", GITHUB_BASE_REF: "main" } }), "origin/main");
-  assert.equal(baselineRef({ repo: hub, dir: hub, env: {} }), null);
-  assert.equal(baselineRef({ repo: hub, dir: hub, env: { DS_SYNC_BASELINE_REF: "abc123" } }), "abc123");
+  assert.equal(baselineRef({ env: {} }), null);
+  assert.equal(baselineRef({ env: { GITHUB_ACTIONS: "true", GITHUB_BASE_REF: "main" } }), null);
+  assert.equal(baselineRef({ env: { DS_SYNC_BASELINE_REF: "abc123" } }), "abc123");
 });
 
 // ══ 入れ子のレイヤー・読めないテンプレート・出力の要素・imports・改名 ═════════════════════════════════════

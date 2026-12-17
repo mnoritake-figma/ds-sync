@@ -2,7 +2,10 @@
 // Draft allowlist entries for the code-side gaps (code_prop_unmapped) the current checkouts
 // report, so a person can review them instead of writing 300 entries by hand. Writes one JSON
 // file; nothing is written into the platform repositories.
-//   node sync/scripts/draft-allowlist.mjs [--repo <id>=<dir> ...]（既定は platforms.json の dir か .platforms/<id>） [--out sync/proposals/allowlist-draft.json]
+//   node <skill folder>/sync/scripts/draft-allowlist.mjs [--repo <id>=<dir> ...] [--out <file>]
+//   The repositories: --repo, else "dir" in platforms.json, else $DS_SYNC_HOME/.platforms/<id> (as run).
+//   The snapshot: the state folder ($DS_SYNC_HOME/state, or DS_SYNC_STATE_DIR).
+//   Writes $DS_SYNC_HOME/proposals/allowlist-draft.json and allowlist-review.md (--out changes the file).
 //
 // Each entry is in the allowlist's own format ("$code": { prop: { category, reason } }) under
 // the Figma component name, plus "$review" when the guess needs a person's eye. Required props
@@ -16,24 +19,21 @@
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { checkPlatform } from "../lib/check.mjs";
-import { loadConfig, platformDirs } from "../lib/config.mjs";
+import { expandHome, loadConfig, platformDirs, proposalsDirOf, stateDirOf, syncDir } from "../lib/config.mjs";
 import { buildManifest } from "../lib/templates.mjs";
 
-const here = path.dirname(fileURLToPath(import.meta.url));
-const sync = path.resolve(here, "..");
 const args = process.argv.slice(2);
 const opt = (n, d) => (args.includes(`--${n}`) ? args[args.indexOf(`--${n}`) + 1] : d);
 const config = loadConfig();
-const snapshotFile = path.join(process.env.DS_SYNC_STATE_DIR ? path.resolve(process.env.DS_SYNC_STATE_DIR) : path.join(sync, "state"), "figma-snapshot.json");
+const snapshotFile = path.join(stateDirOf(), "figma-snapshot.json");
 if (!fs.existsSync(snapshotFile)) {
-  console.error(`Figma のスナップショット（${snapshotFile.startsWith(process.cwd() + path.sep) ? path.relative(process.cwd(), snapshotFile) : snapshotFile}）がありません。先に node sync/ds-sync.mjs snapshot を実行してください（DS_SYNC_STATE_DIR を使うなら同じ値を付けて）。`);
+  console.error(`Figma のスナップショット（${snapshotFile}）がありません。先に node ${path.join(syncDir, "ds-sync.mjs")} snapshot（か run）を実行してください（DS_SYNC_STATE_DIR を使うなら同じ値を付けて）。`);
   process.exit(2);
 }
 const snapshot = JSON.parse(fs.readFileSync(snapshotFile, "utf8"));
-const dirs = platformDirs(config, { args, hubRoot: path.resolve(sync, "..") });
-const out = path.resolve(opt("out", path.join(sync, "proposals", "allowlist-draft.json")));
+const dirs = platformDirs(config, { args });
+const out = path.resolve(opt("out") ? expandHome(opt("out")) : path.join(proposalsDirOf(), "allowlist-draft.json"));
 const head = (dir) => {
   try {
     return execFileSync("git", ["-C", dir, "rev-parse", "--short", "HEAD"], { encoding: "utf8" }).trim();
@@ -95,6 +95,7 @@ for (const p of config.platforms) {
   const entries = {};
   for (const [id, x] of Object.entries(r.results)) {
     const fig = snapshot.components[id];
+    if (!fig) continue; // orphan: the template points at a node that is not in Figma (nothing to allow)
     for (const i of x.issues ?? []) {
       const fix = TEMPLATE_FIXES[`${p.id}:${fig.name}:${i.prop}`];
       if (i.kind === "code_prop_unmapped" && fix) {
@@ -147,7 +148,7 @@ const required = Object.entries(notAllowlistable).flatMap(([pid, list]) =>
 const md = [
   "# 許容リストの案のうち、人の判断が要るもの",
   "",
-  `\`sync/proposals/allowlist-draft.json\` のうち、区分や理由を機械で決めきれなかった項目です（\`node sync/scripts/draft-allowlist.mjs\` が作る。Figma のスナップショット: ${snapshot.fetchedAt}）。決まったら、案の \`$review\` を消して各リポジトリの許容リストに写します。`,
+  `\`${path.basename(out)}\` のうち、区分や理由を機械で決めきれなかった項目です（ds-sync の \`scripts/draft-allowlist.mjs\` が作る。Figma のスナップショット: ${snapshot.fetchedAt}）。決まったら、案の \`$review\` を消して各リポジトリの許容リストに写します。`,
   "",
   "区分: コードのみ（code-only）＝コードにしか無く、Figma に出す予定もない／Figma の対応待ち（pending-figma）＝Figma に property ができたらテンプレートで渡す。",
   "",
@@ -175,4 +176,4 @@ const md = [
   "",
 ].join("\n");
 fs.writeFileSync(path.join(path.dirname(out), "allowlist-review.md"), md);
-console.log(`${path.relative(process.cwd(), out)}: ${config.platforms.map((p) => `${p.id} ${draft[p.id]?.count ?? "-"} 件`).join(" / ")}`);
+console.log(`${out}: ${config.platforms.map((p) => `${p.id} ${draft[p.id]?.count ?? "-"} 件`).join(" / ")}`);

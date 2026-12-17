@@ -1,6 +1,7 @@
 // checkoutPlatforms and gitRunner, without network: git is replaced by a function (or a fake git on
 // PATH), everything happens in a temporary folder.
-//   node sync/test/checkout.mjs
+//   node <skill folder>/sync/test/checkout.mjs（npm test --prefix <skill folder>/sync で全部）
+import "./isolate.mjs";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
@@ -54,6 +55,26 @@ scenario("前回の取得が無いときに失敗しても、何も残らない"
   const outDir = tmp("out");
   assert.throws(() => checkoutPlatforms([platform], { outDir, git: fakeGit({ fail: true }) }), /clone failed/);
   assert.deepEqual(fs.readdirSync(outDir), []);
+});
+
+scenario("取得を始める前に、前の取得が途中で止まって残した <id>.tmp-* を消す（ほかの id・ほかのフォルダには触らない）", () => {
+  const outDir = tmp("out");
+  for (const d of ["swift.tmp-123", "swift.tmp-456", "swift", "react.tmp-789", "swiftui"]) fs.mkdirSync(path.join(outDir, d));
+  fs.writeFileSync(path.join(outDir, "swift", "OLD"), "old");
+  const logged = [];
+  let leftAtClone = null;
+  const git = (args) => {
+    if (args[0] === "clone") leftAtClone = fs.readdirSync(outDir).filter((n) => /^swift\.tmp-(123|456)$/.test(n));
+    return fakeGit()(args);
+  };
+  checkoutPlatforms([platform], { outDir, git, log: (l) => logged.push(l) });
+  assert.deepEqual(leftAtClone, [], "clone の前に消していない");
+  assert.deepEqual(fs.readdirSync(outDir).sort(), ["react.tmp-789", "swift", "swiftui"]);
+  assert.ok(logged.some((l) => l.includes("swift.tmp-123")));
+  // 取ってくる先がまだ無くても動く
+  const fresh = path.join(tmp("out"), "not-yet", ".platforms");
+  checkoutPlatforms([platform], { outDir: fresh, git: fakeGit() });
+  assert.deepEqual(fs.readdirSync(fresh), ["swift"]);
 });
 
 scenario("--pair-branch は同じ名前のブランチがあればそれを取り、無ければ main", () => {
