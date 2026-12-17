@@ -14,7 +14,7 @@ import path from "node:path";
 import { describeIssues, regressions, STATUS } from "./check.mjs";
 import { checkoutPlatforms, fetchable, gitRunner, localHead, needsFetch, remoteHead } from "./checkout.mjs";
 import * as cmd from "./commands.mjs";
-import { notionDataSourceId, platformDirs, platformsDirOf } from "./config.mjs";
+import { notionDataSourceId, platformDirs, platformsDirOf, stateDirOf } from "./config.mjs";
 import { fetchPublished, publishIndex } from "./figma.mjs";
 
 /**
@@ -57,7 +57,44 @@ export function compareReports(previous, current) {
  * The whole run. Returns the exit code (0: checked or nothing to do; 1: --fail-on-new-drift and new
  * drift). `git` and the global fetch can be replaced (tests).
  */
-export async function runCommand({ config, args = [], env = process.env, git = gitRunner(env), stateDir } = {}) {
+/**
+ * One run at a time per state folder: a second run started while one is going (e.g. a schedule
+ * overlapping a manual run) stops with exit code 2 instead of sharing .platforms/ and the state.
+ * A lock left by a run that no longer exists (its process is gone) is taken over.
+ */
+export async function runCommand(options = {}) {
+  const env = options.env ?? process.env;
+  const dir = path.resolve(options.stateDir ?? stateDirOf(env));
+  const lock = path.join(dir, ".run.lock");
+  fs.mkdirSync(dir, { recursive: true });
+  for (let attempt = 0; ; attempt++) {
+    try {
+      fs.writeFileSync(lock, String(process.pid), { flag: "wx" });
+      break;
+    } catch (e) {
+      if (e.code !== "EEXIST" || attempt > 0) throw e;
+      const pid = Number(fs.readFileSync(lock, "utf8").trim());
+      let alive = false;
+      try {
+        if (pid > 0) process.kill(pid, 0), (alive = true);
+      } catch (err) {
+        alive = err.code === "EPERM";
+      }
+      if (alive) {
+        console.error(`別の run（pid ${pid}）が動いています。終わってから動かしてください（${lock}）。`);
+        return 2;
+      }
+      fs.rmSync(lock, { force: true });
+    }
+  }
+  try {
+    return await runUnlocked(options);
+  } finally {
+    fs.rmSync(lock, { force: true });
+  }
+}
+
+async function runUnlocked({ config, args = [], env = process.env, git = gitRunner(env), stateDir } = {}) {
   cmd.init({ config, args, stateDir });
   const flag = (n) => args.includes(`--${n}`);
   const ranAt = new Date().toISOString();

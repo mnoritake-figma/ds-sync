@@ -59,7 +59,7 @@ export function needsFetch(dir, remote, { git = gitRunner() } = {}) {
   const local = localHead(dir, { git });
   if (local !== remote) return local ? `commit が違う（手元 ${local.slice(0, 7)}）` : "手元の commit を読めない";
   try {
-    if (git(["-C", dir, "status", "--porcelain"]).trim()) return "手元の中身が変えられている（git status）";
+    if (git(["-C", dir, "status", "--porcelain", "--untracked-files=no"]).trim()) return "手元の中身が変えられている（git status）";
   } catch {
     return "手元の中身を確かめられない（git status）";
   }

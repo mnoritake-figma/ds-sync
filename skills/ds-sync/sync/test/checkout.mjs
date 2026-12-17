@@ -6,7 +6,8 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { checkoutPlatforms, gitRunner } from "../lib/checkout.mjs";
+import { checkoutPlatforms, gitRunner, needsFetch } from "../lib/checkout.mjs";
+import { runCommand } from "../lib/runner.mjs";
 
 const envBefore = process.env.GIT_TERMINAL_PROMPT;
 const tmp = (name) => fs.mkdtempSync(path.join(os.tmpdir(), `ds-${name}-`));
@@ -111,6 +112,50 @@ scenario("gitRunner：パスワードの入力を待たない（GIT_TERMINAL_PRO
   assert.match(withCwd, /PROMPT=0/);
   assert.equal(process.env.GIT_TERMINAL_PROMPT, envBefore, "process.env を書き換えている");
 });
+
+scenario("取り直しの判定：追跡していないファイル（npm ci の node_modules など）だけなら取り直さない", () => {
+  const dir = tmp("copy");
+  const calls = [];
+  const git = (args) => {
+    calls.push(args.join(" "));
+    if (args.includes("log")) return "abc1234\n";
+    if (args.includes("status")) return args.includes("--untracked-files=no") ? "" : "?? node_modules/\n";
+    return "";
+  };
+  assert.equal(needsFetch(dir, "abc1234", { git }), null);
+  assert.ok(calls.some((c) => c.includes("status --porcelain --untracked-files=no")));
+  const dirty = (args) => (args.includes("log") ? "abc1234\n" : args.includes("status") ? " M src/Button.tsx\n" : "");
+  assert.match(needsFetch(dir, "abc1234", { git: dirty }), /git status/);
+});
+
+await (async () => {
+  const name = "run は同じ状態のフォルダで同時に動かない：動いている run があれば 2、残った古いロックは引き継ぎ、終わったら消す";
+  try {
+    const stateDir = tmp("lock");
+    const lock = path.join(stateDir, ".run.lock");
+    fs.writeFileSync(lock, String(process.pid)); // a live process (this one)
+    const errors = [];
+    const realError = console.error;
+    console.error = (...a) => errors.push(a.join(" "));
+    let code;
+    try {
+      code = await runCommand({ config: { platforms: [] }, args: [], env: { DS_SYNC_KEYCHAIN: "0" }, stateDir });
+    } finally {
+      console.error = realError;
+    }
+    assert.equal(code, 2);
+    assert.match(errors.join("\n"), /別の run/);
+    assert.ok(fs.existsSync(lock), "動いている run のロックを消してはいけない");
+    // a stale lock (no such process) is taken over; the run then fails on the missing token, and the lock is released
+    fs.writeFileSync(lock, "999999999");
+    await assert.rejects(() => runCommand({ config: { fileKey: "SampleFileKey000000000", platforms: [] }, args: [], env: { DS_SYNC_KEYCHAIN: "0" }, stateDir }));
+    assert.ok(!fs.existsSync(lock), "終わったらロックを消す");
+    results.push(`ok   ${name}`);
+  } catch (e) {
+    results.push(`FAIL ${name}\n     ${String(e.message).split("\n").join("\n     ")}`);
+    process.exitCode = 1;
+  }
+})();
 
 console.log(results.join("\n"));
 const failed = results.filter((r) => r.startsWith("FAIL")).length;
