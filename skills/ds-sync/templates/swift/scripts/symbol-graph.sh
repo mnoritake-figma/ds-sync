@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Swift パッケージの公開 API を、Swift コンパイラの symbol graph として api/<モジュール名>.symbols.json に書き出す。
 # ds-sync はこの JSON を読んで、テンプレートが呼ぶ init の引数と enum の case を照合する
-# （照合役の sync/platforms.json の symbolGraph に、このファイルの場所を書く）。
-# SwiftUI は macOS にしか無いので、Mac で人が実行し、できたファイルを main に commit する
-# （公開 API を変えたとき。照合役は Linux でもこのファイルを読むだけで照合できる）。
+# （ds-sync の作業フォルダ（~/ds-sync）の platforms.json の symbolGraph に、このファイルの場所を書く）。
+# SwiftUI は macOS にしか無いので、Mac で実行し（人か、Mac で動くエージェント）、できたファイルを main に
+# commit する（公開 API を変えたとき。commit は人の許可を得て）。ds-sync のスキルはこのファイルを読むだけなので、
+# 照合そのものは macOS 以外でも動く。このスクリプトのひな形は ds-sync のスキルの templates/swift/scripts/ にある。
 #
 #   scripts/symbol-graph.sh <モジュール名>     （または環境変数 SWIFT_MODULE）
 #

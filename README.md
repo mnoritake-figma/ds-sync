@@ -2,7 +2,7 @@
 
 Figma のデザインシステムの部品と、各リポジトリの **Code Connect のテンプレート**と、**実装コード**の 3 つがずれていないかを、**ルールだけで**突き合わせる仕組みです。判定に MCP も LLM も使わず、Node.js のコマンドとして動き、トークンは個人に紐づかないものを使います。ds-sync は**エージェントのスキル**として追加して使います（[12.3](#123-エージェントのスキルで使う)）。照合は `node <スキルのフォルダ>/sync/ds-sync.mjs run` の 1 コマンドで決定的に動き（変化が無ければすぐ終わる）、スキルから起動します。定期的に回したいときは、そのスキルを定期的に動かします。動かせる状態かは `node <スキルのフォルダ>/sync/ds-sync.mjs doctor` で確かめます。実行環境は macOS（毎回同じ Mac で動かす。Swift を照合するなら Xcode）を前提にしています。
 
-このリポジトリは、ds-sync を**別のプロジェクトにそのまま持っていくための配布用**です。エージェントのスキル（`skills/ds-sync/`。照合のコードはその中の `sync/`）と、各リポジトリに置くもののひな形（`templates/`）が入っています。導入先ごとに決める値（Figma のファイル、対象のリポジトリ、結果の出し先、トークン）は、**作業フォルダ**（環境変数 `DS_SYNC_HOME`、既定 `~/ds-sync`）に置く `platforms.json`（ひな形は [`skills/ds-sync/sync/platforms.example.json`](skills/ds-sync/sync/platforms.example.json)）と、実行環境の環境変数に書きます。決めたことは [`PROJECT.md`](PROJECT.md) を作業フォルダにコピーして書き残します。
+このリポジトリは、ds-sync を**別のプロジェクトにそのまま持っていくための配布用**です。エージェントのスキル（`skills/ds-sync/`。照合のコードはその中の `sync/`、各リポジトリに置くもののひな形は `templates/`）が入っています。スキルのフォルダだけを写せば、ひな形も含めて足ります。導入先ごとに決める値（Figma のファイル、対象のリポジトリ、結果の出し先）は、**作業フォルダ**（環境変数 `DS_SYNC_HOME`、既定 `~/ds-sync`）に置く `platforms.json`（ひな形は [`skills/ds-sync/sync/platforms.example.json`](skills/ds-sync/sync/platforms.example.json)）に書きます。トークンは作業フォルダの外のファイル・macOS のキーチェーン・環境変数のどれかに置きます（[9.2](#92-トークン個人に紐づかないものファイルかキーチェーンか環境変数)）。決めたことは [`PROJECT.md`](PROJECT.md) を作業フォルダにコピーして書き残します。
 
 この README は、**ds-sync を導入する人**と、**その人が中身を読ませる LLM** の両方に向けて書いています。何を・どの順に・どのファイルでしているかを、カスタマイズに必要な粒度で説明します。以下、`<skill>` はスキルのフォルダ（例：`~/.claude/skills/ds-sync`）、`~/ds-sync` は作業フォルダ（`DS_SYNC_HOME`）を指します。
 
@@ -42,6 +42,11 @@ Figma のデザインシステムの部品と、各リポジトリの **Code Con
 ├─ skills/
 │  └─ ds-sync/                   エージェントのスキル。このフォルダを丸ごとスキルとして登録する（12.3）
 │     ├─ SKILL.md                エージェントへの手順書
+│     ├─ templates/              各プラットフォームのリポジトリに置くもののひな形
+│     │  ├─ allowlist.json       許容リスト → 各リポジトリに置く（8）
+│     │  └─ swift/scripts/       SwiftUI のリポジトリに置く：
+│     │                            symbol-graph.sh（公開 API を書き出す。Mac で実行する）
+│     │                            swift-code-connect.cjs（テンプレートだけを読む Code Connect の CLI の入り口）
 │     └─ sync/                   照合のコード
 │        ├─ ds-sync.mjs          コマンドの入り口
 │        ├─ lib/                 処理の本体（6）
@@ -49,11 +54,6 @@ Figma のデザインシステムの部品と、各リポジトリの **Code Con
 │        ├─ platforms.example.json  設定のひな形 → 作業フォルダに platforms.json としてコピーして値を書く
 │        ├─ package.json・package-lock.json
 │        └─ test/                fixture だけで動くテスト（導入先の DS に依存しない）
-├─ templates/                    各プラットフォームのリポジトリに置くもののひな形
-│  ├─ allowlist.json             許容リスト → 各リポジトリに置く（8）
-│  └─ swift/scripts/             SwiftUI のリポジトリに置く：
-│                                  symbol-graph.sh（公開 API を書き出す。Mac で人が実行する）
-│                                  swift-code-connect.cjs（テンプレートだけを読む Code Connect の CLI の入り口）
 └─ .gitignore
 ```
 
@@ -61,9 +61,9 @@ Figma のデザインシステムの部品と、各リポジトリの **Code Con
 
 | 置き場所 | 中身 | だれが書くか | 更新・消えたとき |
 |---|---|---|---|
-| **スキルのフォルダ**（`<skill>`。例：`~/.claude/skills/ds-sync`） | `skills/ds-sync/` をそのままコピーしたもの（SKILL.md と `sync/`）と、`npm ci` で入れた `sync/node_modules` | 人（スキルの追加・更新） | 更新ではフォルダごと入れ替える（依存は入れ直す）。導入先の値も状態も置かないので、入れ替えても何も失わない |
+| **スキルのフォルダ**（`<skill>`。例：`~/.claude/skills/ds-sync`） | `skills/ds-sync/` をそのままコピーしたもの（SKILL.md・`templates/`・`sync/`）と、`npm ci` で入れた `sync/node_modules` | 人（スキルの追加・更新） | 更新ではフォルダごと入れ替える（依存は入れ直す）。導入先の値も状態も置かないので、入れ替えても何も失わない |
 | **作業フォルダ**（`DS_SYNC_HOME`、既定 `~/ds-sync`） | `platforms.json`（導入先の設定）、`state/`（照合の状態）、`.platforms/<id>`（取ってきた各リポジトリ）、`proposals/`（許容リストの案）、`PROJECT.md`（台帳。任意） | 人（`platforms.json`・`PROJECT.md`）と ds-sync（それ以外） | 下の「作業フォルダが消えたとき」 |
-| **各プラットフォームのリポジトリ**（GitHub） | Code Connect のテンプレートと `figma.config.json`、許容リスト、（Swift なら）symbol graph と `templates/swift/scripts/` のスクリプト | 各リポジトリの開発者 | ds-sync は読むだけ（書き込まない） |
+| **各プラットフォームのリポジトリ**（GitHub） | Code Connect のテンプレートと `figma.config.json`、許容リスト、（Swift なら）symbol graph と、スキルの `templates/swift/scripts/` から写したスクリプト | 各リポジトリの開発者 | ds-sync は読むだけ（書き込まない） |
 
 トークンは、この 3 か所のどこにも置きません。保存先は、作業フォルダの外のファイル（既定 `~/.config/ds-sync/tokens.env`）か macOS のキーチェーン、または環境変数です（[9.2](#92-トークン個人に紐づかないものファイルかキーチェーンか環境変数)）。
 
@@ -79,6 +79,7 @@ Figma のデザインシステムの部品と、各リポジトリの **Code Con
 │  ├─ publish-index.json
 │  └─ run-index.json
 ├─ .platforms/<id>/              run が取ってきた各リポジトリ（GitHub の main の浅い clone と node_modules）
+├─ .run.lock                     run が動いている間だけある（同時に動かさないため。9.1）
 └─ proposals/                    許容リストの案（draft-allowlist.mjs の出力）
 ```
 
@@ -96,7 +97,7 @@ Figma のデザインシステムの部品と、各リポジトリの **Code Con
 | 課題 | ds-sync のやり方 |
 |---|---|
 | MCP で部品を 1 つずつ問い合わせると、トークンを大量に使い、LLM の判断なので結果が揺れる | Code Connect のマッピングの正はリポジトリのテンプレートなので、**公式 CLI でまとめて読む**。Figma の部品は **REST API でまとめて取る**。判定は**ルール**で行うので、同じ入力なら必ず同じ結果になる |
-| REST API を使うと個人のトークンになる | **プランアクセストークン**（Figma の組織・プランに属するトークン）を、照合を動かす環境の環境変数に置く |
+| REST API を使うと個人のトークンになる | **プランアクセストークン**（Figma の組織・プランに属するトークン）を使う。保存先は、作業フォルダの外のファイル（既定 `~/.config/ds-sync/tokens.env`）・macOS のキーチェーン・実行環境の環境変数のどれか（[9.2](#92-トークン個人に紐づかないものファイルかキーチェーンか環境変数)） |
 | エージェントが判定すると、結果が揺れ、個人名義の書き込みになる | エージェントはコマンドを起動して要約を読むだけで、判定はルールが行う。Notion・Issue への書き込みは、個人に紐づかないトークン（インテグレーション・GitHub App など）で行う |
 | テンプレートの書き方（三項演算子、対応表の直書きなど）で検知が漏れる | テンプレートを構文で読まず、**Figma の全状態で実際に実行して記録する** |
 | どこまでが「わざと」の差分か分からない | **許容リスト**に理由付きで書く。書いていない差分はすべて「ずれ」（迷ったら止める） |
@@ -132,7 +133,8 @@ Figma のデザインシステムの部品と、各リポジトリの **Code Con
   エージェントのスキルを動かす（手で／定期的に）、または人が node <skill>/sync/ds-sync.mjs run を打つ
                                                               ▼
 node <skill>/sync/ds-sync.mjs run（macOS で。作業フォルダ DS_SYNC_HOME の platforms.json を読む）
-  0. 続けられるか   ：platforms.json・依存・FIGMA_TOKEN（だめなら終了コード 2。詳しくは doctor）
+  0. 続けられるか   ：platforms.json・依存・FIGMA_TOKEN、ほかの run が動いていないか（ロック）
+                      （だめなら終了コード 2。詳しくは doctor）
   1. 変化を見る     ：Figma の公開日時（REST 2 回）と、各リポジトリの GitHub の main の commit（git ls-remote）を、
                       前回の記録（state/）と比べる
                       → どれも変わっていなければ「変化なし」で終わる。ファイルは何も書き換えない
@@ -203,8 +205,8 @@ node <skill>/sync/ds-sync.mjs run（macOS で。作業フォルダ DS_SYNC_HOME 
 |---|---|
 | `figma.config.json` | Code Connect の設定。`include` に一致するファイルがテンプレートとして集められる |
 | テンプレート（`*.figma.ts` など） | 先頭のコメントの `url=`（Figma のノード）・`component=`（コードの部品名）・`source=`（コードのファイル）と、`export default` の本体。ds-sync はこれを CLI で読む。**コード側まで照合するのは**、`source=` が `https://github.com/<platforms.json の repo>/blob/<ブランチ>/<パス>` の形でそのファイルがあり、コード例の一番外側の要素が `component=` の部品のときだけ（それ以外は Figma ↔ テンプレートだけを照合する） |
-| 許容リスト | [8. 許容リスト](#8-許容リスト)。ひな形は `templates/allowlist.json` |
-| Swift の場合：symbol graph（`api/<Module>.symbols.json`） | Mac で `templates/swift/scripts/symbol-graph.sh` を実行し、`swift package dump-symbol-graph` を絞ったもの。Swift の部品を変えたら作り直して commit する。ds-sync はこれを読むだけ |
+| 許容リスト | [8. 許容リスト](#8-許容リスト)。ひな形はスキルの [`templates/allowlist.json`](skills/ds-sync/templates/allowlist.json) |
+| Swift の場合：symbol graph（`api/<Module>.symbols.json`） | Mac で `scripts/symbol-graph.sh`（スキルの [`templates/swift/scripts/`](skills/ds-sync/templates/swift/scripts/) から写したもの）を実行し、`swift package dump-symbol-graph` を絞ったもの。Swift の部品を変えたら作り直して commit する。ds-sync はこれを読むだけ |
 
 ### 4.3 `state/figma-snapshot.json`（形式 2）
 
@@ -304,7 +306,14 @@ node <skill>/sync/ds-sync.mjs run（macOS で。作業フォルダ DS_SYNC_HOME 
 | `notion-setup` | Notion の親ページの下に、9.3 の列のデータベースを作り、データソースの ID を `platforms.json` の `notion.dataSourceId` に書く（[9.3](#93-notion-に作るデータ項目出し先に-notion-を使うとき)）。既にあれば作らずに止まる | `--parent <親ページの URL か ID>`、`--force`（作り直す）、`--add-columns`（足りない列だけ足す）、`--title <名前>` |
 | `issues` | report の要対応を Issue にする・閉じる | `--platform <id>` |
 
-終了コード：0 = 正常（`check`・`run` はずれがあっても 0）、1 = `pr-check`・`parse-check`・`run --fail-on-new-drift` の不一致、または実行中の失敗、2 = 設定・環境の誤り（platforms.json が無い・ひな形のまま、依存が無い、`run` で FIGMA_TOKEN が無い）。
+終了コード：0 = 正常（`check`・`run` はずれがあっても 0）、1 = `pr-check`・`parse-check`・`run --fail-on-new-drift` の不一致、または実行中の失敗（通信・clone など）、2 = 設定・環境の誤り。2 になるのは次のとき：
+
+- platforms.json が無い・ひな形のまま、依存が無い
+- `run` で FIGMA_TOKEN が無い・読めない（キーチェーンがロックされている、など）
+- `run` で、同じ作業フォルダの別の run が動いている（ロック `$DS_SYNC_HOME/.run.lock` がある。[9.1](#91-実行のしかた)）、またはロックを取れなかった
+- `notion-setup` の頼み方の誤り（`--parent` が無い・読めない、既に設定済み、NOTION_TOKEN が無い）。stack trace は出さず、理由と直し方だけを出す
+
+場所の環境変数（`DS_SYNC_HOME`・`DS_SYNC_CONFIG`・`DS_SYNC_STATE_DIR`・`DS_SYNC_TOKENS_FILE`）は、**絶対パスか `~` で始まるパス**にします。相対パスは起動した場所（今のディレクトリ）からの場所として読むので、予約実行と手で動かしたときで別の場所を読み書きしてしまいます。相対パスなら `doctor` は要対応にし、`run` などのコマンドは警告を出します（止めはしない）。
 
 補助のスクリプト（`<skill>/sync/scripts/`）：
 
@@ -324,10 +333,11 @@ node <skill>/sync/ds-sync.mjs run（macOS で。作業フォルダ DS_SYNC_HOME 
 | `NOTION_DATA_SOURCE_ID` | run・notion・doctor | 任意。Notion のデータソースの ID（無ければ `platforms.json` の `notion.dataSourceId`） |
 | `DS_SYNC_GITHUB_TOKEN`（または `GITHUB_TOKEN`） | issues・ui-mappings | Issue を起票するトークン（Issues: Read and write） |
 | `CHECKOUT_TOKEN` | run・checkout-platforms・doctor | 他の private リポジトリを読むトークン（無ければ `GITHUB_TOKEN`、それも無ければ git の設定のまま。パスワードの入力は待たずに失敗する）。git には引数ではなく環境変数で渡す（[9.2](#92-トークン個人に紐づかないものファイルかキーチェーンか環境変数)。git 2.31 以上） |
-| `DS_SYNC_HOME` | すべて | 作業フォルダ（既定 `~/ds-sync`。`~` を展開する）。設定（`platforms.json`）・状態（`state/`）・取ってきたリポジトリ（`.platforms/`）・許容リストの案（`proposals/`）の場所がこれで決まる |
+| `DS_SYNC_HOME` | すべて | 作業フォルダ（既定 `~/ds-sync`。`~` を展開する。絶対パスか `~` で書く）。設定（`platforms.json`）・状態（`state/`）・取ってきたリポジトリ（`.platforms/`）・許容リストの案（`proposals/`）の場所がこれで決まる |
 | `DS_SYNC_BASELINE_REF`・`DS_SYNC_BASELINE_REPO`・`DS_SYNC_BASELINE_PATH` | pr-check | 任意。state を git で管理しているときの、基準の ref・リポジトリ・その中の state の場所（オプションの代わり） |
 | `DS_SYNC_TOKENS_FILE` | すべて・set-tokens.sh | トークンのファイル（既定 `~/.config/ds-sync/tokens.env`。`~` を展開する）。作業フォルダの外に置く（[9.2](#92-トークン個人に紐づかないものファイルかキーチェーンか環境変数)） |
 | `DS_SYNC_KEYCHAIN` | すべて・set-tokens.sh | `0` ならキーチェーンを見ない（環境変数とファイルだけ）。既定は macOS なら見る |
+| `DS_SYNC_LOCK_MAX_HOURS` | run | ロックを「動いている」とみなす時間（既定 6）。開始からこれより経ったロックは、その pid のプロセスがあっても古いとして引き継ぐ（pid の再利用に備える）。照合が 6 時間より長くかかるなら延ばす |
 | `DS_SYNC_STATE_LIMIT` | check | 全組み合わせで回す状態数の上限（既定 256。超えたらペアワイズ） |
 | `DS_SYNC_CONFIG` | すべて | 作業フォルダの `platforms.json` の代わりに読む設定ファイル（テスト・別の設定で試すとき） |
 | `DS_SYNC_STATE_DIR` | すべて | 作業フォルダの `state/` の代わりに使う状態のフォルダ（手元の確認で、定期の照合の state を書き換えないため。テスト） |
@@ -345,7 +355,7 @@ CI で動かすときだけ使う環境変数は [15](#15-ci-で使う場合の�
 │  ├─ config.mjs            場所の決まり（DS_SYNC_HOME・DS_SYNC_CONFIG・DS_SYNC_STATE_DIR・~ の展開・各リポジトリの場所）と、platforms.json を読む（ひな形の値の検出）
 │  ├─ doctor.mjs            doctor と、run の始める前の確認（Node の標準と git だけで動く）
 │  ├─ tokens.mjs            トークンを読む 1 か所（環境変数 → ファイル → macOS のキーチェーン）と、ファイルの権限の確認
-│  ├─ runner.mjs            run：変化の判定（decide）・取得（変わったものだけ）・照合・Notion・要約（標準出力）
+│  ├─ runner.mjs            run：同時に動かさない（ロック）・変化の判定（decide）・取得（変わったものだけ）・照合・Notion・要約（標準出力）
 │  ├─ commands.mjs          poll・snapshot・check・pr-check・parse-check・notion・issues の本体
 │  ├─ baseline.mjs          pr-check の基準を git から読むとき（任意。ある commit の state を git show で読む）
 │  ├─ checkout.mjs          各リポジトリの取得（浅い clone。取り直すかの判定 needsFetch、一時フォルダの掃除）と、commit の読み取り（ls-remote・log）。トークンを使う git はすべて gitRunner を通す（トークンは環境変数で渡し、エラーの文にコマンドラインを含めない）
@@ -487,7 +497,7 @@ CI で動かすときだけ使う環境変数は [15](#15-ci-で使う場合の�
 
 ## 8. 許容リスト
 
-各プラットフォームのリポジトリに置き、場所を `platforms.json` の `allowlist` に書きます。最初は `templates/allowlist.json`（中身は `$comment` だけ）をコピーして空のまま照合し、直せないずれだけを足します。部品ごとに書き、キーは Figma の部品名・テンプレートの component 名・ノード ID のどれでも構いません。
+各プラットフォームのリポジトリに置き、場所を `platforms.json` の `allowlist` に書きます。最初はスキルの `templates/allowlist.json`（`<skill>/templates/allowlist.json`。中身は `$comment` だけ）をコピーして空のまま照合し、直せないずれだけを足します。部品ごとに書き、キーは Figma の部品名・テンプレートの component 名・ノード ID のどれでも構いません。
 
 ```jsonc
 {
@@ -532,6 +542,7 @@ node <skill>/sync/ds-sync.mjs run               # 変化があれば照合し、
 |---|---|
 | Node.js | 20 以上か |
 | git | 2.31 以上か（`CHECKOUT_TOKEN` を引数ではなく環境変数で git に渡すため。[9.2](#92-トークン個人に紐づかないものファイルかキーチェーンか環境変数)） |
+| 場所の環境変数 | `DS_SYNC_HOME`・`DS_SYNC_CONFIG`・`DS_SYNC_STATE_DIR`・`DS_SYNC_TOKENS_FILE` が相対パスなら要対応（絶対パスか `~` にする。[5](#5-コマンドと環境変数)） |
 | 作業フォルダ | `DS_SYNC_HOME`（既定 `~/ds-sync`）があるか。無ければ作り方（`mkdir -p ~/ds-sync && cp <skill>/sync/platforms.example.json ~/ds-sync/platforms.json`）を出す |
 | platforms.json | あるか、ひな形の値が残っていないか、必須の項目（fileKey・各プラットフォームの id・name・repo・figmaConfig・codeCheck、swift-symbolgraph なら symbolGraph） |
 | 依存 | `npm ci --prefix <skill>/sync` で入るもの（@figma/code-connect・typescript・tree-sitter・tree-sitter-swift） |
@@ -542,7 +553,7 @@ node <skill>/sync/ds-sync.mjs run               # 変化があれば照合し、
 
 **`run [--full] [--no-notion] [--fail-on-new-drift] [--repo <id>=<dir> …]`** は、[3](#3-全体の流れ) の 0〜6 を順に行います。
 
-- **変化の見方**：Figma はライブラリの公開日時（`state/publish-index.json`）、各リポジトリは commit（`state/run-index.json`。取ってくるものは `git ls-remote` の GitHub の main、`dir`・`--repo` で渡した手元のものはそのフォルダに触れた最後の commit）と `platforms.json` の中身を、前回の run の値と比べます。どれも同じなら照合せず、**作業フォルダのファイルを何も書き換えません**。公開していない Figma の編集と、手元の commit していない変更は「変化」に入らないので、ときどき（例：月に 1 回、テンプレートや許容リストを手で変えた後）は `--full` で回します。
+- **変化の見方**：Figma はライブラリの公開日時（`state/publish-index.json`）、各リポジトリは commit（`state/run-index.json`。取ってくるものは `git ls-remote` の GitHub の main、`dir`・`--repo` で渡した手元のものはそのフォルダに触れた最後の commit）と `platforms.json` の中身を、前回の run の値と比べます。どれも同じなら照合せず、**作業フォルダのファイルを何も書き換えません**（動いている間の `.run.lock` だけは作って消す）。公開していない Figma の編集と、手元の commit していない変更は「変化」に入らないので、ときどき（例：月に 1 回、テンプレートや許容リストを手で変えた後）は `--full` で回します。
 - **取ってくるもの**：照合に進むと決まったら、取ってくる対象（`dir`・`--repo` で渡していないもの）のうち、次のどれかに当たるものだけを `.platforms/<id>` に取り直します（GitHub の main の浅い clone。package-lock.json があれば `npm ci`）。当たらないものは前回の取得分（と node_modules）をそのまま使います。`--full` でも同じです（commit が同じなら中身も同じため）。
   - 手元の `.platforms/<id>` が無い
   - 手元の commit が GitHub の main の commit と違う（例：React は変化なし、Swift だけ新しい commit → Swift だけ取り直す）
@@ -551,11 +562,11 @@ node <skill>/sync/ds-sync.mjs run               # 変化があれば照合し、
 
   取り直しに失敗したら、その run はエラー（終了コード 1）で止まり、前回の取得分は残ります。取り直しの前に、前の run が途中で止まって残した一時フォルダ（`.platforms/<id>.tmp-*`）を消します。**照合は、取り直したかどうかに関わらず全部のプラットフォームで行います**（Figma 側の変化は全部に効き、Notion の行もプラットフォームごとの列を持つため）。
 
-- **同時に動かさない**：`run` は、状態のフォルダに `.run.lock` を作ってから始め、終わったら消します。予約実行と手で動かした `run` が重なったときは、あとから始めた方が「別の run が動いています」と出して終了コード 2 で止まります。前の run が強制終了されてロックだけが残っていた場合（その pid のプロセスが無い）は、引き継いで動きます。
+- **同時に動かさない**：`run` は、作業フォルダに `.run.lock`（`$DS_SYNC_HOME/.run.lock`。`.platforms/` の横）を作ってから始め、終わったら消します。ロックには pid と開始時刻を書きます。作業フォルダに置くのは、`DS_SYNC_STATE_DIR` だけが違う run 同士でも、同じ `.platforms/` を取り直し合わないためです。予約実行と手で動かした `run` が重なったときは、あとから始めた方が「別の run（pid …、… に開始）が動いています」と出して終了コード 2 で止まります。次の場合は古いロックとみなして引き継ぎます：前の run が強制終了されてロックだけが残っている（その pid のプロセスが無い）、または開始から `DS_SYNC_LOCK_MAX_HOURS`（既定 6 時間）を過ぎている（pid が別のプロセスに再利用されていても止まり続けないため）。2 つの run が同時に古いロックを引き継ごうとした、読む直前に消えた、という取り合いでは、もう一度試し、それでも取れなければ終了コード 2 で止まります（1 にはしない）。
 - **要約**：標準出力だけに出します（ファイルには書かない。エージェントのスキルはこの出力から報告を作る）。照合した理由（変化があった Figma の部品・commit が変わったリポジトリ）、プラットフォームごとの「取り直した／前回の取得分を使った（commit の先頭 7 文字）」、照合の日時、使った snapshot の取得日時、前回の照合の日時、プラットフォームごとの件数、Notion を更新したか、前回の report と比べて新しく増えたずれ（`regressions`）と解消したずれ。前回の report が無い初回は、今あるずれをすべて「増えた」として数えます。照合しなかった回は、その理由と前回の照合の日時だけを出します。
-- **終了コード**：照合を終えたら、ずれがあっても 0（記録が役目）。`--fail-on-new-drift` を付けたときだけ、増えたずれがあれば 1。設定・環境の誤り（platforms.json・依存・FIGMA_TOKEN）は 2。照合の途中の失敗（通信・clone など）は 1。git が失敗したときのエラーの文は、サブコマンド・対象の URL・終了コード・git の stderr だけで、コマンドラインも環境変数も含みません（stderr にトークンが出ていれば伏せる）。
-- **書くもの**：作業フォルダの `state/`（figma-snapshot・report・publish-index・run-index）と `.platforms/`。state は作業フォルダに残り、次の run の比較に使います。**commit・push はしない**。
-- **定期的に回す**：スキルを定期的に動かします（[10.7](#107-定期的に回す)）。変化が無ければ Figma の API を 2 回と `git ls-remote` を呼ぶだけで終わるので、短い間隔でも負担は小さいです。間隔は導入先が決め、[PROJECT.md](PROJECT.md) に書きます。
+- **終了コード**：照合を終えたら、ずれがあっても 0（記録が役目）。`--fail-on-new-drift` を付けたときだけ、増えたずれがあれば 1。設定・環境の誤り（platforms.json・依存・FIGMA_TOKEN）と、別の run が動いている（ロック）は 2。照合の途中の失敗（通信・clone など）は 1。git が失敗したときのエラーの文は、サブコマンド・対象の URL・終了コード・git の stderr だけで、コマンドラインも環境変数も含みません（stderr にトークンが出ていれば伏せる）。
+- **書くもの**：作業フォルダの `state/`（figma-snapshot・report・publish-index・run-index）と `.platforms/`（と、動いている間だけ `.run.lock`）。state は作業フォルダに残り、次の run の比較に使います。**commit・push はしない**。
+- **定期的に回す**：スキルを定期的に動かします（[10.7](#107-定期的に回す)）。変化が無ければ、`run` は Figma の REST API を 2 回（公開済みの component set と component の一覧）と、取ってくるリポジトリごとに `git ls-remote` を 1 回呼ぶだけで終わります。スキルの定期の照合はその前に `doctor` も呼ぶので、その分（Figma の REST API 1 回、Notion を使うなら Notion の API 1 回。手元に無いリポジトリがあればその `git ls-remote`）が足され、1 回の起動で Figma の REST API は合わせて 3 回です（トークンが `X-Figma-Token` で受け付けられず `Authorization: Bearer` で送り直すときは、その分増える）。通信を減らしたいなら、定期の照合の `doctor` を `--offline` にする選択肢もあります（通信と取得できるかの確認を飛ばす。そのときは届かない・トークンが違うといった問題は `run` の失敗（終了コード 1）で分かる）。どちらでも短い間隔で負担は小さいです。間隔と、`doctor` を `--offline` にするかは導入先が決め、[PROJECT.md](PROJECT.md) に書きます。
 
 `run` の中身を 1 つずつ動かすこともできます（[5](#5-コマンドと環境変数)。`poll` → `snapshot` → `check` → `notion`。取ってくるのは `node <skill>/sync/scripts/checkout-platforms.mjs --install`）。
 
@@ -584,7 +595,7 @@ node <skill>/sync/ds-sync.mjs parse-check --platform <id> --dir .
 
 **Code Connect の公開**は ds-sync の外で、各リポジトリで人が `figma connect publish` します。公開のログ（`… 2>&1 | tee publish.log`）を `node <skill>/sync/scripts/ui-mappings.mjs publish.log` に渡すと、Figma の画面で付けた接続（publish が上書きしないもの）を一覧にします（`--repo <owner/name>` とトークンがあれば Issue にもする）。
 
-**SwiftUI の symbol graph**：Swift の部品（公開 API）を変えたら、Swift のリポジトリで（Mac で）`scripts/symbol-graph.sh <Module>`（`templates/swift/scripts/` からコピーしたもの）を実行して `api/<Module>.symbols.json` を作り直し、commit します。ds-sync はそのファイルを読むだけなので、作り直すまでは古い API で照合されます。
+**SwiftUI の symbol graph**：Swift の部品（公開 API）を変えたら、Swift のリポジトリで（Mac で）`scripts/symbol-graph.sh <Module>`（`<skill>/templates/swift/scripts/` からコピーしたもの）を実行して `api/<Module>.symbols.json` を作り直し、commit します。ds-sync はそのファイルを読むだけなので、作り直すまでは古い API で照合されます。
 
 ### 9.2 トークン（個人に紐づかないもの。ファイルかキーチェーンか環境変数）
 
@@ -611,12 +622,12 @@ bash <skill>/sync/scripts/set-tokens.sh --store keychain --delete NOTION_TOKEN  
 - **ファイルのとき**：`umask 077` で、無ければフォルダを 700・ファイルを 600 で作ります。値は `read -s`（画面に出さない）で受け取り、すぐに `printf`（bash の組み込み）でファイルに書いて変数から消します。値はコマンドラインの引数（`ps` で見えるもの）にも、外部のコマンドの引数にも、シェルの履歴・ログにも載りません。同じ名前の行があれば置き換え（ほかの行は残す。一時ファイル（600）に書いてから `mv`）、空の入力なら今の値を残します。持ち主が本人でないファイルは書き換えません。
 - **ds-sync が git に渡すとき**：`CHECKOUT_TOKEN`（無ければ `GITHUB_TOKEN`）は、git のコマンドラインの引数（`ps` で見えるもの）には載せず、環境変数（`GIT_CONFIG_COUNT`・`GIT_CONFIG_KEY_n=http.https://github.com/.extraheader`・`GIT_CONFIG_VALUE_n=AUTHORIZATION: basic …`。git 2.31 以上が読む）で、github.com への接続にだけ付けます。clone などが失敗したときのエラーの文にも、コマンドラインと環境変数は入れません（git の stderr にトークンが出ていれば、平文も base64 も伏せる）。環境変数は同じユーザーのプロセスからは読めるので（`ps eww` など）、照合を動かす Mac のユーザーを人と共有しないでください。
 - **キーチェーンのとき**：値の入力は `security add-generic-password … -w`（`-w` を最後に置くと、`security` 自身が画面に出さずに入力を求める。`man security` の推奨のやり方）に任せるので、値はスクリプトの変数にも残りません。
-- 端末が無いところ（エージェントのシェルなど）では、保存を始めずに止まります。
+- 端末が無いところ（エージェントのシェルなど）では、保存も `--delete` も始めずに止まります（エージェントには保存も削除もさせない）。`--status` は有無だけを出すので、端末が無くても動きます。
 - **ファイルの形式**：`NAME=value` の行。`#` で始まる行と空行は読み飛ばし、名前と値の前後の空白と、値全体を囲む引用符（`"…"`・`'…'`）は外します。最初の `=` で分けるので、値に `=` を含めてもよい。シェルの文法ではありません（ds-sync が自分で読む。`source` しない。変数の展開もしない）。手で書いてもよいですが、権限を 600 にしてください。
 - エージェントには、このファイルを読ませない・開かせない・表示させない・コピーさせないでください（スキルにもそう書いてある）。キーチェーンの値を `security` で読ませることもしません。
 - 間違えてチャットにトークンを貼ったら、そのトークンは無効にして作り直し、このスクリプトで保存し直します。
 
-**定期実行とキーチェーン**：キーチェーンの項目は、ログインキーチェーンが開いているときに読めます。その Mac にログインしたままなら、予約実行で動くエージェントからも読めます（`security` が作った項目は `security` から確認なしで読める）。ログアウトしている・キーチェーンがロックされているときは読めず、`doctor` は「キーチェーンがロックされていて読めない」と出し、`run` は FIGMA_TOKEN が無いとして終了コード 2 で止まります。ログインしていない時間にも回すなら、ファイル（既定）か、実行環境の環境変数（シークレットの機能）に入れてください。キーチェーンを見ないなら `DS_SYNC_KEYCHAIN=0`。
+**定期実行とキーチェーン**：キーチェーンの項目は、ログインキーチェーンが開いているときに読めます。その Mac にログインしたままなら、予約実行で動くエージェントからも読めます（`security` が作った項目は `security` から確認なしで読める）。ログアウトしている・キーチェーンがロックされているときは読めず、`doctor` と `run` は「キーチェーンがロックされていて読めない」と出し、`run` は終了コード 2 で止まります。ログインしていない時間にも回すなら、ファイル（既定）か、実行環境の環境変数（シークレットの機能）に入れてください。キーチェーンを見ないなら `DS_SYNC_KEYCHAIN=0`。
 
 | 名前 | 中身 | 使うもの | 要否 |
 |---|---|---|---|
@@ -683,11 +694,18 @@ REST API 用のプランアクセストークンは Code Connect の書き込み
 
 ### 10.1 スキルを追加する
 
-1. このリポジトリの `skills/ds-sync/` を、フォルダごとエージェントのスキルとして置く（[12.3](#123-エージェントのスキルで使う)）。例：Claude Code なら
+1. このリポジトリの `skills/ds-sync/` を、フォルダごとエージェントのスキルとして置く（[12.3](#123-エージェントのスキルで使う)）。例：Claude Code なら、このリポジトリのルートで
    ```sh
-   cp -R skills/ds-sync ~/.claude/skills/ds-sync
+   mkdir -p ~/.claude/skills
+   cp -R skills/ds-sync ~/.claude/skills/
    ```
-   以下、置いた場所を `<skill>` と書きます。スキルを更新するときは、このフォルダを新しいものに入れ替えて 10.2 をやり直します（導入先の値と状態は作業フォルダにあるので消えない）。
+   `~/.claude/skills/ds-sync/SKILL.md` ができます（コピー先を `~/.claude/skills/` にするので、`ds-sync/ds-sync/` と入れ子にならない）。以下、置いた場所を `<skill>` と書きます。
+   **スキルを更新するとき**は、古いフォルダを消してから同じように写し、10.2 をやり直します（消さずに写すと、新しい版で消えたファイルが残る。導入先の値と状態は作業フォルダにあるので消えない）：
+   ```sh
+   rm -rf ~/.claude/skills/ds-sync
+   mkdir -p ~/.claude/skills
+   cp -R skills/ds-sync ~/.claude/skills/
+   ```
 
 ### 10.2 依存を入れる
 
@@ -702,16 +720,17 @@ REST API 用のプランアクセストークンは Code Connect の書き込み
 
 3. 作業フォルダを作り、設定のひな形を置く（既定の場所なら次のとおり。別の場所にするなら、そのパスを環境変数 `DS_SYNC_HOME` に入れる）：
    ```sh
-   mkdir -p ~/ds-sync && cp <skill>/sync/platforms.example.json ~/ds-sync/platforms.json
+   mkdir -p ~/ds-sync && cp -n <skill>/sync/platforms.example.json ~/ds-sync/platforms.json
    ```
+   （`cp -n` は、既にある platforms.json を上書きしない）
 4. `~/ds-sync/platforms.json` を書く（[4.1](#41-platformsjson設定の中心)）：Figma の `fileKey`・`fileUrl`、照合から外すページ（`skipPages`）、プラットフォームごとの `id`・`name`・`repo`・`figmaConfig`・`allowlist`・`codeCheck`（SwiftUI なら `symbolGraph`）。使わないプラットフォームは消す。各リポジトリは `run` が `~/ds-sync/.platforms/<id>` に GitHub の main を取ってくる。手元に clone してあるものを使うなら、そのプラットフォームに `"dir"`（絶対パスか、作業フォルダからの相対パス）を書く。
 5. `PROJECT.md` を作業フォルダにコピーし、決めた値（対象・照合の間隔・結果の出し先・トークン）を書く（任意）。
 
 ### 10.4 各プラットフォームのリポジトリに置くもの
 
 6. `figma.config.json`（Code Connect の設定）とテンプレートを置き、`@figma/code-connect` を devDependencies に入れる（`<skill>/sync/package.json` と同じバージョン）。コード側まで照合するには、テンプレートの `source=` を `https://github.com/<platforms.json の repo>/blob/<ブランチ>/<パス>` の形にする（[4.2](#42-各リポジトリにあるもの)）。すでにテンプレートがあるリポジトリなら、そのまま使えます。
-7. 許容リストを置く：`templates/allowlist.json` を `platforms.json` の `allowlist` の場所にコピーする（最初は空のまま）。
-8. **SwiftUI** のリポジトリは、`templates/swift/scripts/` の `symbol-graph.sh`（実行権限を付ける）と `swift-code-connect.cjs` を `scripts/` に置く。Mac で `scripts/symbol-graph.sh <Module>` を実行し、できた `api/<Module>.symbols.json` を main に commit する。**以後、Swift の部品（公開 API）を変えたら、そのたびに Swift のリポジトリでこのスクリプトを実行して symbol graph を作り直し、commit する**（ds-sync はこのファイルを読むだけ）。Code Connect の parse・publish は `npx figma connect …` の代わりに `node scripts/swift-code-connect.cjs connect …` で行う。
+7. 許容リストを置く：`<skill>/templates/allowlist.json` を `platforms.json` の `allowlist` の場所にコピーする（最初は空のまま）。
+8. **SwiftUI** のリポジトリは、`<skill>/templates/swift/scripts/` の `symbol-graph.sh`（実行権限を付ける）と `swift-code-connect.cjs` を `scripts/` に置く。Mac で `scripts/symbol-graph.sh <Module>` を実行し、できた `api/<Module>.symbols.json` を main に commit する。**以後、Swift の部品（公開 API）を変えたら、そのたびに Swift のリポジトリでこのスクリプトを実行して symbol graph を作り直し、commit する**（ds-sync はこのファイルを読むだけ）。Code Connect の parse・publish は `npx figma connect …` の代わりに `node scripts/swift-code-connect.cjs connect …` で行う。
 
 ### 10.5 外部のサービスとトークンを用意する
 
@@ -775,18 +794,18 @@ Docker の中で macOS を動かす方法（Docker-OSX など）は、macOS の�
 
 ### 12.1 含まれているテスト（fixture だけで動く）
 
-`npm ci --prefix <skill>/sync --ignore-scripts` の後、`npm test --prefix <skill>/sync` で全部を回します（配布元のリポジトリでは `npm ci --prefix skills/ds-sync/sync --ignore-scripts` → `npm test --prefix skills/ds-sync/sync`）。以下のファイルは `<skill>/sync/test/` にあります。作業フォルダの `platforms.json` も他のリポジトリも通信も要りません（設定は `test/fixtures/platforms.json` を `DS_SYNC_CONFIG` で読み、状態は一時フォルダに書く）。どのテストも `HOME`・`DS_SYNC_HOME`・`DS_SYNC_TOKENS_FILE` を一時フォルダに差し替え、キーチェーンを見ない設定（`DS_SYNC_KEYCHAIN=0`）で動くので（`test/isolate.mjs`）、本物の `~/ds-sync`・`~/.config/ds-sync`・キーチェーンを読み書きしません。
+`npm ci --prefix <skill>/sync --ignore-scripts` の後、`npm test --prefix <skill>/sync` で全部を回します（配布元のリポジトリでは `npm ci --prefix skills/ds-sync/sync --ignore-scripts` → `npm test --prefix skills/ds-sync/sync`）。以下のファイルは `<skill>/sync/test/` にあります。作業フォルダの `platforms.json` も他のリポジトリも通信も要りません（設定は `test/fixtures/platforms.json` を `DS_SYNC_CONFIG` で読み、状態は一時フォルダに書く）。どのテストも `HOME`・`DS_SYNC_HOME`・`DS_SYNC_TOKENS_FILE` を一時フォルダに差し替え、シェルのトークン（`GITHUB_TOKEN` を含む）を消し、キーチェーンを見ない設定（`DS_SYNC_KEYCHAIN=0`）で動くので（`test/isolate.mjs`）、本物の `~/ds-sync`・`~/.config/ds-sync`・キーチェーンを読み書きしません。
 
 | ファイル | 中身 |
 |---|---|
-| `test/tokens.mjs` | トークンの読み方：ファイルの形式（コメント・空行・引用符・`=` を含む値）、読む順（環境変数 → ファイル → キーチェーン。`security` は差し替え）、ロックされているときの見分け、ファイルの権限・持ち主・置き場所が悪いと `doctor` が要対応・`run` が警告、`doctor` が読んだ場所だけを出し値を出さないこと、`set-tokens.sh` のファイルへの保存（擬似端末で入力。ファイル 600・フォルダ 700、同じ名前の置き換え、空の入力で今の値を残す。python3 が無ければ飛ばす）・`--status`・`--delete`・端末が無いと止まる・macOS 以外ではキーチェーンだけ使えない（`security` と `uname` を差し替え。本物のキーチェーンには触らない） |
-| `test/notion-setup.mjs` | `notion-setup`：照合の書く列と作る列（`notionColumns`）が名前・種類まで一致すること、親ページの URL から ID を取り出す、送る定義、`platforms.json` に ID を書く（ほかの値は残す）、既にあると止まる・`--force`・`--add-columns`、トークンが無い・接続していないときの案内（fetch を差し替え） |
-| `test/home.mjs` | 場所の決まり：`DS_SYNC_HOME`（既定 `~/ds-sync`）で設定・状態・`.platforms`・`proposals` の場所が決まること、`~` の展開、`DS_SYNC_CONFIG`・`DS_SYNC_STATE_DIR` が優先すること、`dir` の絶対パス・相対パス（作業フォルダから）・`~`、`--repo` が最優先、許容リストの案が作業フォルダの `proposals/` に出ること |
+| `test/tokens.mjs` | トークンの読み方：ファイルの形式（コメント・空行・引用符・`=` を含む値）、読む順（環境変数 → ファイル → キーチェーン。`security` は差し替え）、ロックされているときの見分け、ファイルの権限・持ち主・置き場所が悪いと `doctor` が要対応・`run` が警告、`doctor` が読んだ場所だけを出し値を出さないこと、`set-tokens.sh` のファイルへの保存（擬似端末で入力。ファイル 600・フォルダ 700、同じ名前の置き換え、空の入力で今の値を残す。python3 が無ければ飛ばす）・`--status`（端末が無くてもよい）・`--delete`（擬似端末で。端末が無いと止まる）・端末が無いと保存を始めない・macOS 以外ではキーチェーンだけ使えない（`security` と `uname` を差し替え。本物のキーチェーンには触らない） |
+| `test/notion-setup.mjs` | `notion-setup`：照合の書く列と作る列（`notionColumns`）が名前・種類まで一致すること、親ページの URL から ID を取り出す、送る定義、`platforms.json` に ID を書く（ほかの値・キーの並び・字下げ・末尾の改行を残す）、既にあると止まる・`--force`・`--add-columns`、トークンが無い・接続していないときの案内、頼み方の誤りは stack trace なしで終了コード 2（fetch を差し替え） |
+| `test/home.mjs` | 場所の決まり：`DS_SYNC_HOME`（既定 `~/ds-sync`）で設定・状態・`.platforms`・`proposals` の場所が決まること、`~` の展開、`DS_SYNC_CONFIG`・`DS_SYNC_STATE_DIR` が優先すること、`dir` の絶対パス・相対パス（作業フォルダから）・`~`、`--repo` が最優先、場所の環境変数の相対パスの見分け、許容リストの案が作業フォルダの `proposals/` に出ること（案に入れなかった orphan の件数と部品の名前も）、ひな形（`templates/`）がスキルのフォルダにあること |
 | `test/run-templates.mjs` | fixture（`test/fixtures/run-repo`、REST の応答の形の `rest-nodes.json`）で、テンプレートの書き方・判定の種類・許容リスト・ラチェット・`pr-check` の基準（作業フォルダの state、任意で git の commit と `--baseline-path`）・入れ子のレイヤー・imports・改名・設定ファイルが無い／ひな形のままのときの止まり方を確かめる |
 | `test/outputs.mjs` | ネットワークを使わずに（fetch を差し替えて）、Figma REST（snapshot・短い間隔の確認・`skipPages`）、Notion の行（9.3 の列・同期キー）、Issue の起票・更新・クローズ、公開ログの読み取りを確かめる |
 | `test/swift-code.mjs` | Swift の symbol graph の読み取り（fixture の `SampleDS.symbols.json`） |
-| `test/commands.mjs` | `doctor`（作業フォルダの有無と作り方・git の版・設定・依存・環境変数・通信の見分け・各リポジトリ）と `run`（初回は全部見る・変化が無ければ止まって state のファイルを 1 つも書き換えない・`--full`・Figma の公開や commit の変化・要約は標準出力だけ（`run-summary.json` のようなファイルは書かない）・増えたずれと解消したずれ・作業フォルダに `state/`・`.platforms/` を作る・変わったリポジトリだけを取り直す（手元に無い・commit が違う・main を読めない・中身が変えられている）・Notion・終了コード）。fetch と git を差し替え、状態は一時フォルダに書く。トークンの値が出力に出ないことも確かめる。`notion`・`issues` をコマンドとして呼び、読み込めることも確かめる |
-| `test/checkout.mjs` | 各リポジトリの取得（git を差し替える）：成功したら置き換わる・失敗しても前回の取得分が残る・取得の前に `<id>.tmp-*` の残りを消す・`--pair-branch`、git の認証（パスワードの入力を待たない、`CHECKOUT_TOKEN` を `GITHUB_TOKEN` より先に使う、トークンは引数に無く（平文も base64 も）環境の `GIT_CONFIG_VALUE_n` にある、呼び出し側の環境と混ぜても消えない）、git が失敗したときの例外（サブコマンド・URL・終了コード・伏せた stderr だけ）、偽の git と、ローカルの bare リポジトリに向けた本物の git で `run`（コマンド）と `checkout-platforms.mjs` を失敗させても出力にトークンが出ないこと、`run` のロック（動いている run があれば 2、残った古いロックは引き継ぐ） |
+| `test/commands.mjs` | `doctor`（作業フォルダの有無と作り方・git の版・場所の環境変数の相対パス・設定・依存・環境変数・通信の見分け・各リポジトリ）、run の前の確認（キーチェーンがロックされているときはその旨）と `run`（初回は全部見る・変化が無ければ止まって state のファイルを 1 つも書き換えない・`--full`・Figma の公開や commit の変化・要約は標準出力だけ（`run-summary.json` のようなファイルは書かない）・増えたずれと解消したずれ・作業フォルダに `state/`・`.platforms/` を作る・変わったリポジトリだけを取り直す（手元に無い・commit が違う・main を読めない・中身が変えられている）・Notion・終了コード）。fetch と git を差し替え、状態は一時フォルダに書く。トークンの値が出力に出ないことも確かめる。`notion`・`issues` をコマンドとして呼び、読み込めることも確かめる |
+| `test/checkout.mjs` | 各リポジトリの取得（git を差し替える）：成功したら置き換わる・失敗しても前回の取得分が残る・取得の前に `<id>.tmp-*` の残りを消す・`--pair-branch`、git の認証（パスワードの入力を待たない、`CHECKOUT_TOKEN` を `GITHUB_TOKEN` より先に使う、トークンは引数に無く（平文も base64 も）環境の `GIT_CONFIG_VALUE_n` にある、呼び出し側の環境と混ぜても消えない）、git が失敗したときの例外（サブコマンド・URL・終了コード・伏せた stderr だけ）、偽の git と、ローカルの bare リポジトリに向けた本物の git で `run`（コマンド）と `checkout-platforms.mjs` を失敗させても出力にトークンが出ないこと、`run` のロック（作業フォルダに置く、動いている run があれば 2、古いロック（プロセスが無い・開始から時間が経ちすぎた）は引き継ぐ） |
 
 ルールを変えたら、**直す前のコードで落ち、直した後で通る**テストを必ず足してください。
 
@@ -937,7 +956,7 @@ process.exit(failed ? 1 : 0);
 - **起動と判定の使い方は導入先が決める**：ds-sync は照合と記録・書き出しまで。いつ回すか（スキルを手で・定期的に）、結果をマージの判定に使うかは、導入先の運用に合わせて決める。そのために `run` は 1 コマンドで決定的に動き、commit も push もしない。
 - **コードと状態を分ける**：照合のコードはスキルのフォルダ（更新で入れ替わる）、導入先の値と状態は作業フォルダ（`DS_SYNC_HOME`）に置く。照合のためのリポジトリを作らず、state も commit しないので、定期的に回しても commit が増えない。state が消えても、次の run が初回として全部を照合し直すだけで済む（Notion は同期キーで差分を更新する）。
 - **変化が無ければ何も書かない・変わったものだけ取り直す**：変化の無い run は state のファイルを 1 つも書き換えず、取り直すのは commit が変わったリポジトリだけ。照合は Figma 側の変化が全部に効くので、全プラットフォームで行う。
-- **変化が無ければ照合しない**：定期的に回しても、変化が無ければ Figma の API を 2 回呼ぶだけで終わる。変化の見方（公開日時と commit）で拾えない編集があるので、`--full` を残した。
+- **変化が無ければ照合しない**：定期的に回しても、変化が無ければ `run` は Figma の API を 2 回（定期の照合で `doctor` も動かすなら合わせて 3 回）と `git ls-remote` を呼ぶだけで終わる。変化の見方（公開日時と commit）で拾えない編集があるので、`--full` を残した。
 - **導入先の値はコードに書かない**：Figma のファイル・リポジトリ・外すページは `platforms.json` に集め、ひな形の値のまま動かないようにした（間違ったファイルを照合して、それを基準にしないため）。
 
 ## 15. CI で使う場合の補足

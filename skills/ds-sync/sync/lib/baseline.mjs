@@ -3,6 +3,7 @@
 // default needs none of this: pr-check compares with the state in the work folder.
 import { execFileSync } from "node:child_process";
 import path from "node:path";
+import { readme } from "./config.mjs";
 
 /**
  * Optional, for those who keep the state in git:
@@ -51,7 +52,7 @@ export function readBaseline({ ref, repo, platform, statePath = "state" }) {
       text = git(repo, "show", `${ref}:${statePath}/${rel}`);
     } catch {
       throw new Error(
-        `基準の ${statePath}/${rel} が ${ref}（${repo}）にありません。state を置いたリポジトリでの場所が違うなら --baseline-path で渡すか、--baseline-ref を付けずに作業フォルダの state を基準にしてください（README の 9.1）。`,
+        `基準の ${statePath}/${rel} が ${ref}（${repo}）にありません。state を置いたリポジトリでの場所が違うなら --baseline-path で渡すか、--baseline-ref を付けずに作業フォルダの state を基準にしてください（${readme("9.1")}）。`,
       );
     }
     return JSON.parse(text);

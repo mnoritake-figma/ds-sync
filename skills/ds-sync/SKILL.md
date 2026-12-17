@@ -9,11 +9,13 @@ description: Figma のライブラリの部品・Code Connect のテンプレー
 
 - **スキルのフォルダ**：この SKILL.md があるフォルダ（例：`~/.claude/skills/ds-sync`）。以下 `<skill>` と書く。
   照合のコードは `<skill>/sync/` にあり、コマンドはすべて `node <skill>/sync/ds-sync.mjs …` の形で動かす。
+  各プラットフォームのリポジトリに置くもののひな形（許容リスト・Swift のスクリプト）は `<skill>/templates/` にある。
   スキルを更新するとこのフォルダは入れ替わるので、ここには導入先の値も照合の状態も置かない（書き込まない）。
 - **作業フォルダ**：環境変数 `DS_SYNC_HOME`（無ければ `~/ds-sync`）。導入先の値と状態はすべてここにある。
   - `platforms.json`：導入先の設定（Figma のファイル・対象のリポジトリ・Notion のデータソースの ID）
   - `state/`：前回の照合の結果（snapshot・report・publish-index・run-index）。次の照合の比較に使う
   - `.platforms/<id>`：`run` が GitHub から取ってきた各プラットフォームのリポジトリ
+  - `.run.lock`：`run` が動いている間だけある（同時に動かさないため）。エージェントは作らない・消さない
   - `proposals/`：許容リストの案
   - `PROJECT.md`（あれば）：導入先が決めたこと（照合の間隔、Notion を使うか、など）の台帳
 
@@ -62,7 +64,7 @@ description: Figma のライブラリの部品・Code Connect のテンプレー
   変えたときは、Swift のリポジトリで symbol graph を作るスクリプトを実行して作り直してから照合する
   （作り直したファイルの commit は人の許可を得てから）。定期の照合では作り直さず、commit 済みのものを使う。
 - 上の条件がそろっているかは `node <skill>/sync/ds-sync.mjs doctor` で確かめられる（`--offline` で通信の確認を飛ばす）。
-- 詳しい仕様は、このスキルの配布元のリポジトリの `README.md`。判定の種類は「判定のルール」、
+- 詳しい仕様は、このスキルの配布元のリポジトリ（https://github.com/mnoritake-figma/ds-sync）の `README.md`。判定の種類は「判定のルール」、
   許容リストは「許容リスト」、Notion の列は「Notion に作るデータ項目」の章。
 
 ## どの使い方かを決める
@@ -80,7 +82,8 @@ description: Figma のライブラリの部品・Code Connect のテンプレー
 手順はコマンドにまとめてある。エージェントは**この 2 つを順に呼ぶだけ**にし、途中の手順
 （poll・リポジトリの取得・snapshot・check・notion）を自分で組み立てない。
 
-1. **実行環境を確かめる**：`node <skill>/sync/ds-sync.mjs doctor`
+1. **実行環境を確かめる**：`node <skill>/sync/ds-sync.mjs doctor`（導入先が `PROJECT.md` で、通信を減らすために
+   `doctor --offline` にすると決めていればそれを使う）
    - 終了コード 1 なら照合しない。「要対応」の項目と直し方をそのまま報告して終える
      （作業フォルダが無い、トークンが無い、api.figma.com・api.notion.com に届かない、リポジトリを取得できない、など）。
 2. **照合する**：`node <skill>/sync/ds-sync.mjs run`
@@ -89,7 +92,9 @@ description: Figma のライブラリの部品・Code Connect のテンプレー
      取り直し → Figma の状態の取得 → 全プラットフォームの照合 → Notion への書き込みまでを 1 回で行う。
    - 導入先が「全部見る」日を決めている場合（例：月に 1 回）は `run --full`。
    - 終了コード 0 は「照合を終えた」（ずれがあっても 0）。1 は途中の失敗（通信・リポジトリの取得など）、
-     2 は設定・環境の誤り。1・2 のときは出力の理由をそのまま報告し、Notion や state を手で直そうとしない。
+     2 は設定・環境の誤りか、**別の run が動いている**（作業フォルダの `.run.lock`。「別の run（pid …）が動いています」と出る）。
+     1・2 のときは出力の理由をそのまま報告し、Notion や state を手で直そうとしない。ロックで止まったときは、
+     ロックを消さずに「別の run が動いていたので照合しなかった」と報告して終える（古いロックは次の run が自分で引き継ぐ）。
    - 結果は標準出力だけに出る（照合した理由、リポジトリごとの「取り直した／前回の取得分を使った」、件数、
      前回から増えたずれ・解消したずれ、Notion を更新したか、snapshot の取得日時）。報告はこの出力から作る。
 3. **state はそのまま**：state は作業フォルダの `state/` に残り、次の照合の比較に使われる。
@@ -174,9 +179,10 @@ description: Figma のライブラリの部品・Code Connect のテンプレー
 1. **前提と依存**：macOS か、Node.js 20 以上と git（2.31 以上）があるかを確かめる（`node --version`・`git --version`）。
    Swift のプラットフォームがあるなら Xcode と jq も（`xcode-select -p`・`jq --version`）。足りなければ入れ方を伝える。
    依存を入れる：`npm ci --prefix <skill>/sync --ignore-scripts`（エージェントが実行してよい）。
-2. **作業フォルダ**：`mkdir -p ~/ds-sync && cp <skill>/sync/platforms.example.json ~/ds-sync/platforms.json`
-   （エージェントが実行してよい。既にあれば上書きしない。別の場所にしたいと言われたら、その場所を `DS_SYNC_HOME`
-   として実行環境に入れてもらう）。
+2. **作業フォルダ**：
+   `mkdir -p "${DS_SYNC_HOME:-$HOME/ds-sync}" && cp -n <skill>/sync/platforms.example.json "${DS_SYNC_HOME:-$HOME/ds-sync}/platforms.json"`
+   （エージェントが実行してよい。`cp -n` なので、既にある platforms.json は上書きしない。別の場所にしたいと言われたら、
+   その場所を絶対パスか `~` で始まるパスで `DS_SYNC_HOME` として実行環境に入れてもらう。相対パスは doctor が要対応にする）。
 3. **platforms.json を書く**：人に聞いて、エージェントが書く（秘密ではない値だけ）。まとめて聞ける質問の道具があれば使う。
    - Figma のライブラリのファイルの URL → `https://www.figma.com/design/<fileKey>/…` から `fileKey` を取り出し、
      `fileUrl` は `https://www.figma.com/design/<fileKey>`。照合から外すページ（既定 `["Icons"]`）。
@@ -185,13 +191,18 @@ description: Figma のライブラリの部品・Code Connect のテンプレー
      許容リストの場所（既定 `ds-sync.allow.json`）、Swift なら symbol graph の場所（`api/<Module>.symbols.json`）。
      手元に clone してあるものを使うなら `dir`。使わないプラットフォームはひな形から消す。
    - `<…>` が残っていないことを確かめる（残っていると ds-sync は止まる）。
-4. **各リポジトリを確かめる**：`node <skill>/sync/ds-sync.mjs doctor --offline` で、取得できるか・ファイルがあるかを見る
-   （取得できるかを見るには `--offline` を外す）。手元にあるリポジトリ（`dir`、または取ってきたもの）について、次を確かめる。
+4. **各リポジトリを確かめる**：`node <skill>/sync/ds-sync.mjs doctor --offline` で、手元にあるリポジトリのファイルが
+   そろっているかを見る（手元に無いリポジトリは「飛ばした」になる。GitHub から取得できるかは、`--offline` を外した
+   `doctor` が `git ls-remote` で見る）。初回の run の前に各リポジトリの中身を確かめるには、
+   `node <skill>/sync/scripts/checkout-platforms.mjs` で作業フォルダの `.platforms/<id>` に取ってくる（エージェントが
+   実行してよい。読むだけの浅い clone で、run も同じ場所を使う）か、人に手元の clone の場所を聞いて platforms.json の
+   `dir` で指す。手元にあるリポジトリ（`dir`、または取ってきたもの）について、次を確かめる。
    - テンプレートが「パーサーを使わない形式」（`figma.code` を返す JavaScript／TypeScript）か。
    - 先頭のコメントの `source=` が `https://github.com/<platforms.json の repo>/blob/<ブランチ>/<パス>` の形か
      （違うとコード側を照合しない）。`figma.config.json` の `include` にテンプレートが入っているか。
-   - 許容リストがあるか（無ければ配布元の `templates/allowlist.json` をコピーする案を出す）。Swift なら symbol graph が
-     commit されているか（無ければ `templates/swift/scripts/symbol-graph.sh` を Mac で実行して作る案を出す）。
+   - 許容リストがあるか（無ければ `<skill>/templates/allowlist.json` をコピーする案を出す）。Swift なら symbol graph が
+     commit されているか（無ければ `<skill>/templates/swift/scripts/` の `symbol-graph.sh` と `swift-code-connect.cjs` を
+     そのリポジトリの `scripts/` に写し、Mac で `scripts/symbol-graph.sh <Module>` を実行して作る案を出す）。
    - 足りないものは、直し方と変更の案を示す。リポジトリへの commit・push・PR は人の許可を得てから。
 5. **トークン**：作り方を案内し、**人に自分のターミナルで** `bash <skill>/sync/scripts/set-tokens.sh` を
    実行してもらう（既定はファイル `~/.config/ds-sync/tokens.env` に保存。キーチェーンに保存したい人は `--store keychain`）。

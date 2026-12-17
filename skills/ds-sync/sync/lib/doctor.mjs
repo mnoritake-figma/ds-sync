@@ -4,7 +4,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fetchable, gitIsRecentEnough, gitRunner, MIN_GIT, parseGitVersion, remoteHead } from "./checkout.mjs";
-import { configPath, homeDir, homeSpec, loadConfig, notionDataSourceId, platformDirs, setupHint, stateDirOf } from "./config.mjs";
+import { configPath, homeDir, homeSpec, loadConfig, notionDataSourceId, platformDirs, readme, relativeLocations, setupHint, stateDirOf, templatesDir } from "./config.mjs";
 import { checkTokensFile, lookedIn, readToken, setTokensHint, SOURCE_LABEL, TOKENS, useKeychain } from "./tokens.mjs";
 
 export const REQUIRED_DEPENDENCIES = ["@figma/code-connect", "typescript", "tree-sitter", "tree-sitter-swift"];
@@ -23,7 +23,7 @@ export const installHint = (syncDir) => `npm ci --prefix ${syncDir} --ignore-scr
  * What `run` needs before it starts (the rest of doctor only warns): settings, dependencies, FIGMA_TOKEN.
  * Returns the problems as sentences (empty when it can go on).
  */
-export function preflight({ syncDir, env = process.env }) {
+export function preflight({ syncDir, env = process.env, keychain, security }) {
   const problems = [];
   try {
     loadConfig(env);
@@ -32,7 +32,12 @@ export function preflight({ syncDir, env = process.env }) {
   }
   const missing = missingDependencies(syncDir);
   if (missing.length) problems.push(`依存が入っていません（${missing.join("・")}）。${installHint(syncDir)} を実行してください。`);
-  if (!env.FIGMA_TOKEN) problems.push(`FIGMA_TOKEN（Figma の REST API 用のプランアクセストークン）がありません（${lookedIn(env)}無い）。${setTokensHint()}。`);
+  if (!env.FIGMA_TOKEN) {
+    // Missing, or there but unreadable (a locked keychain, a token file without permission): say which.
+    const t = readToken("FIGMA_TOKEN", { env, ...(keychain === undefined ? {} : { keychain }), ...(security ? { security } : {}) });
+    if (t.problem) problems.push(`FIGMA_TOKEN（Figma の REST API 用のプランアクセストークン）を読めません: ${t.problem}。`);
+    else problems.push(`FIGMA_TOKEN（Figma の REST API 用のプランアクセストークン）がありません（${lookedIn(env, keychain ?? useKeychain(env))}無い）。${setTokensHint()}。`);
+  }
   return problems;
 }
 
@@ -85,11 +90,16 @@ export async function doctor({ syncDir, args = [], env = process.env, offline = 
     else add("ng", "git", `${gitText || "版を読めない"}（${MIN_GIT.join(".")} 以上が要る。トークンを引数ではなく環境変数で git に渡すため）`, { fix: `git を ${MIN_GIT.join(".")} 以上に更新する（Mac なら Xcode のコマンドラインツールか Homebrew の git）` });
   }
 
+  // where things are: a relative DS_SYNC_* is read from the current directory, which differs between a
+  // scheduled run and a person's shell
+  const relative = relativeLocations(env);
+  if (relative.length) add("ng", "場所の環境変数", `${relative.map((x) => `${x.name}=${x.value}`).join("、")} が相対パス（起動した場所 ${process.cwd()} からの場所になり、予約実行では別の場所を読み書きする）`, { fix: `絶対パスか ~ で始まるパスにする（${readme("5")}）` });
+
   // the work folder (DS_SYNC_HOME): platforms.json, state/, .platforms/, proposals/
   const home = homeDir(env);
   if (fs.existsSync(home)) add("ok", "作業フォルダ", `${home}（DS_SYNC_HOME${env.DS_SYNC_HOME ? "" : " の既定"}）`);
   else if (env.DS_SYNC_CONFIG) add("ok", "作業フォルダ", `${home} は無い（run・check が state/・.platforms/ を必要に応じて作る）`);
-  else add("ng", "作業フォルダ", `${home} が無い（DS_SYNC_HOME${env.DS_SYNC_HOME ? "" : " の既定"}）`, { fix: `作業フォルダを作って設定のひな形を置く: ${setupHint(env)}（README の 10.3）` });
+  else add("ng", "作業フォルダ", `${home} が無い（DS_SYNC_HOME${env.DS_SYNC_HOME ? "" : " の既定"}）`, { fix: `作業フォルダを作って設定のひな形を置く: ${setupHint(env)}（${readme("10.3")}）` });
 
   // platforms.json
   let config = null;
@@ -100,10 +110,10 @@ export async function doctor({ syncDir, args = [], env = process.env, offline = 
       if (!p.figmaConfig) missing.push(`${p.id}: figmaConfig`);
       if (p.codeCheck === "swift-symbolgraph" && !p.symbolGraph) missing.push(`${p.id}: symbolGraph`);
     }
-    if (missing.length) add("ng", "platforms.json", `足りない項目: ${missing.join("、")}`, { fix: "README の 4.1 を見て書き足す" });
+    if (missing.length) add("ng", "platforms.json", `足りない項目: ${missing.join("、")}`, { fix: `${readme("4.1")} を見て書き足す` });
     else add("ok", "platforms.json", `${configPath(env)}（プラットフォーム ${config.platforms.length} 件: ${config.platforms.map((p) => p.id).join("・")}）`);
   } catch (e) {
-    add("ng", "platforms.json", e.message.split("\n").map((l) => l.trim()).filter(Boolean).join(" "), { fix: `${fs.existsSync(configPath(env)) ? "" : `${setupHint(env)} でひな形を置き、`}<…> を導入先の値にする（README の 10.3）` });
+    add("ng", "platforms.json", e.message.split("\n").map((l) => l.trim()).filter(Boolean).join(" "), { fix: `${fs.existsSync(configPath(env)) ? "" : `${setupHint(env)} でひな形を置き、`}<…> を導入先の値にする（${readme("10.3")}）` });
   }
 
   // dependencies
@@ -130,10 +140,10 @@ export async function doctor({ syncDir, args = [], env = process.env, offline = 
         const figmaConfig = p.figmaConfig ?? "figma.config.json";
         if (!fs.existsSync(path.join(dir, figmaConfig))) missing.push(figmaConfig);
         if (p.codeCheck === "swift-symbolgraph" && p.symbolGraph && !fs.existsSync(path.join(dir, p.symbolGraph))) missing.push(p.symbolGraph);
-        if (missing.length) add("ng", name, `${dir} に ${missing.join("・")} が無い`, { fix: p.codeCheck === "swift-symbolgraph" ? "figma.config.json を置く。symbol graph は Mac で scripts/symbol-graph.sh を実行して commit する（README の 10.4）" : "figma.config.json を置く（README の 10.4）" });
+        if (missing.length) add("ng", name, `${dir} に ${missing.join("・")} が無い`, { fix: p.codeCheck === "swift-symbolgraph" ? `figma.config.json を置く。symbol graph は Mac で scripts/symbol-graph.sh（スキルの ${path.join(templatesDir, "swift", "scripts")} からそのリポジトリに写したもの）を実行して作り、commit する（${readme("10.4")}）` : `figma.config.json を置く（${readme("10.4")}）` });
         else add("ok", name, `手元: ${dir}`);
         if (p.allowlist && !fs.existsSync(path.join(dir, p.allowlist)))
-          add("ng", `許容リスト ${p.id}`, `${p.allowlist} が無い（空として照合する）`, { fix: "templates/allowlist.json をその場所にコピーする", required: false });
+          add("ng", `許容リスト ${p.id}`, `${p.allowlist} が無い（空として照合する）`, { fix: `スキルの ${path.join(templatesDir, "allowlist.json")} をその場所にコピーする`, required: false });
         if (p.codeCheck === "typescript" && fs.existsSync(path.join(dir, "package.json")) && !fs.existsSync(path.join(dir, "node_modules")))
           add("ng", `依存 ${p.id}`, "node_modules が無い（コード側の型を読めず、参考の code_unresolved になる）", { fix: `${dir} で npm ci --ignore-scripts（run が取ってくるリポジトリには自動で入る）`, required: false });
       } else if (given.has(p.id) || !remote.has(p.id)) {
@@ -171,7 +181,7 @@ export async function doctor({ syncDir, args = [], env = process.env, offline = 
   else if (notion === 0) add("skip", "Notion", `${notionToken.problem ?? "トークンもデータソースも無い"}（Notion には書かない）`, { required: false });
   else if (!notionToken.value)
     add("ng", "Notion", `データソースはある（${idFrom}）が、NOTION_TOKEN が${notionToken.problem ? `読めない（${notionToken.problem}）` : "無い"}`, { fix: `インテグレーションのトークンを ${setTokensHint()}` });
-  else add("ng", "Notion", `トークンはある（${SOURCE_LABEL[notionToken.source]}）が、データソースが無い`, { fix: `Notion で親ページを作ってインテグレーションを接続し、node ${path.join(syncDir, "ds-sync.mjs")} notion-setup --parent <親ページの URL> でデータベースを作る（README の 9.3）` });
+  else add("ng", "Notion", `トークンはある（${SOURCE_LABEL[notionToken.source]}）が、データソースが無い`, { fix: `Notion で親ページを作ってインテグレーションを接続し、node ${path.join(syncDir, "ds-sync.mjs")} notion-setup --parent <親ページの URL> でデータベースを作る（${readme("9.3")}）` });
   const others = ["CHECKOUT_TOKEN", "DS_SYNC_GITHUB_TOKEN"].map((n) => `${n} ${tokens[n].value ? where(tokens[n]) : "無い"}`);
   add("ok", "そのほかのトークン（任意）", `${others.join("、")}（CHECKOUT_TOKEN は private のリポジトリで git の認証を使わないとき、DS_SYNC_GITHUB_TOKEN は Issue を使うとき）`, { required: false });
 
@@ -201,7 +211,7 @@ export async function doctor({ syncDir, args = [], env = process.env, offline = 
       else if (r.status === 0) add("ng", "Notion の API", `届かない（${r.error}）`, { fix: NETWORK_FIX });
       else if (!r.jsonLike) add("ng", "Notion の API", `HTTP ${r.status}（Notion 以外からの応答。プロキシか許可リストで止められている可能性）`, { fix: NETWORK_FIX });
       else if (r.status === 401) add("ng", "Notion の API", "HTTP 401（トークンが受け付けられない）", { fix: "NOTION_TOKEN（インテグレーションのトークン）を確かめる" });
-      else if (r.status === 404 || r.status === 403) add("ng", "Notion の API", `HTTP ${r.status}（データソースが見えない）`, { fix: "データソースの ID（notion-setup が platforms.json に書いたもの、か NOTION_DATA_SOURCE_ID）がデータベースではなくデータソースの ID か、インテグレーションをデータベースの親ページに接続したかを確かめる（README の 9.3）" });
+      else if (r.status === 404 || r.status === 403) add("ng", "Notion の API", `HTTP ${r.status}（データソースが見えない）`, { fix: `データソースの ID（notion-setup が platforms.json に書いたもの、か NOTION_DATA_SOURCE_ID）がデータベースではなくデータソースの ID か、インテグレーションをデータベースの親ページに接続したかを確かめる（${readme("9.3")}）` });
       else add("ng", "Notion の API", `HTTP ${r.status} ${r.body}`, { fix: "時間をおいて確かめ直す" });
     }
   }

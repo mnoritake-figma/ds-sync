@@ -8,7 +8,7 @@
 // command: the checker itself (lib/commands.mjs) needs the npm dependencies, doctor does not.
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { loadConfig } from "./lib/config.mjs";
+import { loadConfig, relativeLocations, relativeLocationsMessage } from "./lib/config.mjs";
 import { applyTokens } from "./lib/tokens.mjs";
 
 export { baselineRef, readBaseline } from "./lib/baseline.mjs";
@@ -29,6 +29,9 @@ async function main() {
     console.log(formatDoctor(result));
     return result.failed ? 1 : 0;
   }
+  // A relative DS_SYNC_HOME (…) is read from the current directory: doctor makes it 要対応, the others warn.
+  const relative = relativeLocations(process.env);
+  if (relative.length) console.error(`::warning::${relativeLocationsMessage(relative)}`);
   // Every command reads the tokens from the environment; fill in the ones saved in the token file or
   // the keychain (a token file that others can read is warned about, not refused).
   applyTokens(process.env);
@@ -65,6 +68,9 @@ async function main() {
     return process.exitCode ?? 0;
   } catch (e) {
     console.error(`::error::${e.message}`);
+    // A person's mistake in what they asked for (notion-setup without --parent, …): the reason and the
+    // fix are in the message, and it is a setup error (2), not a failure while running.
+    if (e.exitCode === 2) return 2;
     console.error(e.stack);
     return 1;
   }

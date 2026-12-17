@@ -14,7 +14,7 @@ import path from "node:path";
 import { describeIssues, regressions, STATUS } from "./check.mjs";
 import { checkoutPlatforms, fetchable, gitRunner, localHead, needsFetch, remoteHead } from "./checkout.mjs";
 import * as cmd from "./commands.mjs";
-import { notionDataSourceId, platformDirs, platformsDirOf, stateDirOf } from "./config.mjs";
+import { homeDir, NOTION_MISSING, notionDataSourceId, platformDirs, platformsDirOf } from "./config.mjs";
 import { fetchPublished, publishIndex } from "./figma.mjs";
 
 /**
@@ -53,44 +53,115 @@ export function compareReports(previous, current) {
   return { added, resolved };
 }
 
+/** How long a lock counts as held, from its start (DS_SYNC_LOCK_MAX_HOURS, default 6): after that it is stale even if its pid is alive (pids are reused). */
+export const DEFAULT_LOCK_MAX_HOURS = 6;
+const lockMaxMs = (env) => {
+  const h = Number(env.DS_SYNC_LOCK_MAX_HOURS ?? process.env.DS_SYNC_LOCK_MAX_HOURS);
+  return (Number.isFinite(h) && h > 0 ? h : DEFAULT_LOCK_MAX_HOURS) * 3600 * 1000;
+};
+/** The lock's text → { pid, startedAt (ms) }. An older lock holds only the pid: its start is the file's time. */
+function parseLock(text, mtimeMs) {
+  try {
+    const j = JSON.parse(text);
+    if (j && typeof j === "object") return { pid: Number(j.pid), startedAt: Date.parse(j.startedAt) || mtimeMs };
+  } catch {
+    /* the older form: the pid alone */
+  }
+  return { pid: Number(String(text).trim()), startedAt: mtimeMs };
+}
+const alive = (pid) => {
+  if (!(pid > 0)) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return err.code === "EPERM";
+  }
+};
+
+/**
+ * Take the lock: { ok: true, text } or { ok: false, message }. A lock whose process is gone, or that
+ * was started longer ago than DS_SYNC_LOCK_MAX_HOURS, is stale and taken over. When another run
+ * removes or takes over the same lock at the same moment (ENOENT / EEXIST), it tries again; when it
+ * still cannot, it does not go on (the caller stops with 2, never 1).
+ */
+export function acquireLock(lock, { env = process.env, now = Date.now } = {}) {
+  const text = JSON.stringify({ pid: process.pid, startedAt: new Date(now()).toISOString() });
+  for (let attempt = 0; attempt < 5; attempt++) {
+    try {
+      fs.writeFileSync(lock, text, { flag: "wx" });
+      return { ok: true, text };
+    } catch (e) {
+      if (e.code !== "EEXIST") return { ok: false, message: `ロック ${lock} を作れません（${e.code ?? e.message}）。作業フォルダを書けるかを確かめてください。` };
+    }
+    let held;
+    let raw;
+    try {
+      raw = fs.readFileSync(lock, "utf8");
+      held = parseLock(raw, fs.statSync(lock).mtimeMs);
+    } catch (e) {
+      if (e.code === "ENOENT") continue; // the other run finished just now: try again
+      return { ok: false, message: `ロック ${lock} を読めません（${e.code ?? e.message}）。` };
+    }
+    const age = now() - held.startedAt;
+    if (alive(held.pid) && age < lockMaxMs(env)) {
+      return { ok: false, message: `別の run（pid ${held.pid}、${new Date(held.startedAt).toISOString()} に開始）が動いています。終わってから動かしてください（${lock}）。` };
+    }
+    // Stale: move it aside first, so that of two runs taking it over at once only one removes it.
+    const aside = `${lock}.stale-${process.pid}-${attempt}`;
+    try {
+      fs.renameSync(lock, aside);
+    } catch (e) {
+      if (e.code === "ENOENT") continue; // someone else took it over: look again
+      return { ok: false, message: `古いロック ${lock} を片付けられません（${e.code ?? e.message}）。` };
+    }
+    const moved = fs.readFileSync(aside, "utf8");
+    fs.rmSync(aside, { force: true });
+    if (moved !== raw) {
+      // Not the lock judged stale: another run took it over in between. Put it back and stop.
+      try {
+        fs.writeFileSync(lock, moved, { flag: "wx" });
+      } catch {
+        /* a third run has it: it stays */
+      }
+      return { ok: false, message: `別の run が同時に古いロックを引き継ぎました。終わってから動かしてください（${lock}）。` };
+    }
+    console.error(`古いロックを引き継ぎます（pid ${held.pid}、${new Date(held.startedAt).toISOString()} に開始。${alive(held.pid) ? `${Math.round(age / 3600000)} 時間を過ぎた` : "そのプロセスは無い"}）。`);
+  }
+  return { ok: false, message: `ロック ${lock} を取れませんでした（ほかの run と取り合いになった）。もう一度動かしてください。` };
+}
+
 /**
  * The whole run. Returns the exit code (0: checked or nothing to do; 1: --fail-on-new-drift and new
- * drift). `git` and the global fetch can be replaced (tests).
- */
-/**
- * One run at a time per state folder: a second run started while one is going (e.g. a schedule
- * overlapping a manual run) stops with exit code 2 instead of sharing .platforms/ and the state.
- * A lock left by a run that no longer exists (its process is gone) is taken over.
+ * drift, or a failure while running; 2: another run holds the lock). `git` and the global fetch can be
+ * replaced (tests).
+ * One run at a time per work folder: the lock is $DS_SYNC_HOME/.run.lock (next to .platforms/, which
+ * two runs would share even with different DS_SYNC_STATE_DIR). It holds the pid and the start time.
  */
 export async function runCommand(options = {}) {
   const env = options.env ?? process.env;
-  const dir = path.resolve(options.stateDir ?? stateDirOf(env));
-  const lock = path.join(dir, ".run.lock");
-  fs.mkdirSync(dir, { recursive: true });
-  for (let attempt = 0; ; attempt++) {
-    try {
-      fs.writeFileSync(lock, String(process.pid), { flag: "wx" });
-      break;
-    } catch (e) {
-      if (e.code !== "EEXIST" || attempt > 0) throw e;
-      const pid = Number(fs.readFileSync(lock, "utf8").trim());
-      let alive = false;
-      try {
-        if (pid > 0) process.kill(pid, 0), (alive = true);
-      } catch (err) {
-        alive = err.code === "EPERM";
-      }
-      if (alive) {
-        console.error(`別の run（pid ${pid}）が動いています。終わってから動かしてください（${lock}）。`);
-        return 2;
-      }
-      fs.rmSync(lock, { force: true });
-    }
+  const home = homeDir(env);
+  const lock = path.join(home, ".run.lock");
+  try {
+    fs.mkdirSync(home, { recursive: true });
+  } catch (e) {
+    console.error(`作業フォルダ ${home} を作れません（${e.code ?? e.message}）。`);
+    return 2;
+  }
+  const taken = acquireLock(lock, { env });
+  if (!taken.ok) {
+    console.error(taken.message);
+    return 2;
   }
   try {
     return await runUnlocked(options);
   } finally {
-    fs.rmSync(lock, { force: true });
+    // Remove it only if it is still this run's (not one a later run took over as stale).
+    try {
+      if (fs.readFileSync(lock, "utf8") === taken.text) fs.rmSync(lock, { force: true });
+    } catch {
+      /* already gone */
+    }
   }
 }
 
@@ -149,7 +220,7 @@ async function runUnlocked({ config, args = [], env = process.env, git = gitRunn
   const report = cmd.checkCommand();
   let notion;
   if (flag("no-notion")) notion = { written: false, reason: "--no-notion" };
-  else if (!env.NOTION_TOKEN || !notionDataSourceId(config, env)) notion = { written: false, reason: "NOTION_TOKEN か、データソースの ID（platforms.json の notion.dataSourceId か NOTION_DATA_SOURCE_ID）が無い" };
+  else if (!env.NOTION_TOKEN || !notionDataSourceId(config, env)) notion = { written: false, reason: NOTION_MISSING };
   else {
     const { syncNotion } = await import("./notion.mjs");
     notion = { written: true, ...(await syncNotion({ config, report, snapshot, dataSourceId: notionDataSourceId(config, env) })) };

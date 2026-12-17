@@ -224,6 +224,7 @@ scenario("トークンを付けた run（コマンド）と checkout-platforms.m
   assert.deepEqual(leaks(args.join("\n")), [], "git の引数にトークンがある");
   const values = rec.split("\n").filter((l) => l.startsWith("ENV VALUE_0="));
   assert.ok(values.length >= 2 && values.every((l) => l === `ENV VALUE_0=AUTHORIZATION: basic ${b64(`x-access-token:${TOKEN}`)}`), rec);
+  assert.ok(!fs.existsSync(path.join(env.DS_SYNC_HOME, ".run.lock")), "失敗してもロックは消す");
 });
 
 scenario("本物の git でも：取ってくる先をローカルの bare リポジトリ（main が無い）に向けて clone を失敗させ、出力にトークンが出ない", () => {
@@ -260,27 +261,41 @@ scenario("取り直しの判定：追跡していないファイル（npm ci の
 });
 
 await (async () => {
-  const name = "run は同じ状態のフォルダで同時に動かない：動いている run があれば 2、残った古いロックは引き継ぎ、終わったら消す";
+  const name = "run は同じ作業フォルダで同時に動かない（ロックは $DS_SYNC_HOME/.run.lock、pid と開始時刻）：動いている run があれば 2、古いロック（プロセスが無い・開始から時間が経ちすぎた）は引き継ぎ、終わったら消す";
   try {
-    const stateDir = tmp("lock");
-    const lock = path.join(stateDir, ".run.lock");
-    fs.writeFileSync(lock, String(process.pid)); // a live process (this one)
+    const home = tmp("lock-home"); // never the real HOME's work folder
+    const env = { DS_SYNC_KEYCHAIN: "0", DS_SYNC_HOME: home, HOME: home };
+    const lock = path.join(home, ".run.lock");
     const errors = [];
     const realError = console.error;
     console.error = (...a) => errors.push(a.join(" "));
-    let code;
+    const run = (extra = {}) => runCommand({ config: { fileKey: "SampleFileKey000000000", platforms: [] }, args: [], env: { ...env, ...extra }, stateDir: tmp("lock-state") });
     try {
-      code = await runCommand({ config: { platforms: [] }, args: [], env: { DS_SYNC_KEYCHAIN: "0" }, stateDir });
+      // a live process (this one), started just now
+      fs.writeFileSync(lock, JSON.stringify({ pid: process.pid, startedAt: new Date().toISOString() }));
+      assert.equal(await run(), 2);
+      assert.match(errors.join("\n"), /別の run（pid \d+、.+ に開始）が動いています/);
+      assert.ok(fs.existsSync(lock), "動いている run のロックを消してはいけない");
+      // DS_SYNC_STATE_DIR だけが違う run も止まる（.platforms を共有するため）
+      assert.equal(await run({ DS_SYNC_STATE_DIR: tmp("other-state") }), 2);
+      // the older form (the pid alone) of a live process: held too
+      fs.writeFileSync(lock, String(process.pid));
+      assert.equal(await run(), 2);
+      // a stale lock (no such process) is taken over; the run then reaches Figma (which a test may not call), and the lock is released
+      fs.writeFileSync(lock, JSON.stringify({ pid: 999999999, startedAt: new Date().toISOString() }));
+      await assert.rejects(() => run(), /テストが通信しようとした/);
+      assert.ok(!fs.existsSync(lock), "終わったらロックを消す");
+      // pid の再利用：プロセスはあるが、開始から DS_SYNC_LOCK_MAX_HOURS（既定 6 時間）を過ぎたロックは古い
+      fs.writeFileSync(lock, JSON.stringify({ pid: process.pid, startedAt: new Date(Date.now() - 7 * 3600 * 1000).toISOString() }));
+      await assert.rejects(() => run(), /テストが通信しようとした/);
+      assert.match(errors.join("\n"), /古いロックを引き継ぎます.*時間を過ぎた/);
+      fs.writeFileSync(lock, JSON.stringify({ pid: process.pid, startedAt: new Date(Date.now() - 2 * 3600 * 1000).toISOString() }));
+      assert.equal(await run(), 2, "2 時間前に始まった run は既定（6 時間）では動いている扱い");
+      await assert.rejects(() => run({ DS_SYNC_LOCK_MAX_HOURS: "1" }), /テストが通信しようとした/, "DS_SYNC_LOCK_MAX_HOURS=1 なら古い");
+      assert.ok(!fs.existsSync(lock));
     } finally {
       console.error = realError;
     }
-    assert.equal(code, 2);
-    assert.match(errors.join("\n"), /別の run/);
-    assert.ok(fs.existsSync(lock), "動いている run のロックを消してはいけない");
-    // a stale lock (no such process) is taken over; the run then fails on the missing token, and the lock is released
-    fs.writeFileSync(lock, "999999999");
-    await assert.rejects(() => runCommand({ config: { fileKey: "SampleFileKey000000000", platforms: [] }, args: [], env: { DS_SYNC_KEYCHAIN: "0" }, stateDir }));
-    assert.ok(!fs.existsSync(lock), "終わったらロックを消す");
     results.push(`ok   ${name}`);
   } catch (e) {
     results.push(`FAIL ${name}\n     ${String(e.message).split("\n").join("\n     ")}`);

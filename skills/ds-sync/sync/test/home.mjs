@@ -9,7 +9,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { configPath, expandHome, homeDir, platformDirs, platformsDirOf, proposalsDirOf, stateDirOf } from "../lib/config.mjs";
+import { configPath, expandHome, homeDir, platformDirs, platformsDirOf, proposalsDirOf, relativeLocations, stateDirOf, templatesDir } from "../lib/config.mjs";
 import { testHome } from "./isolate.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -88,11 +88,32 @@ scenario("許容リストの案（draft-allowlist.mjs）: 作業フォルダの 
   assert.equal(r.status, 0, r.stdout + r.stderr);
   assert.deepEqual(fs.readdirSync(path.join(work, "proposals")).sort(), ["allowlist-draft.json", "allowlist-review.md"]);
   assert.ok(!fs.existsSync(path.join(sync, "proposals")), "スキルのフォルダには書かない");
+  // snapshot に部品が無いので、テンプレートはすべて orphan：案には入れず、件数と部品の名前を review.md に出す
+  const review = fs.readFileSync(path.join(work, "proposals", "allowlist-review.md"), "utf8");
+  const n = fs.readdirSync(path.join(here, "fixtures", "run-repo", "templates")).length;
+  assert.match(review, new RegExp(`## 案に入れなかった orphan（${n} 件）`));
+  assert.match(review, /\| Fixture \| Action \| 2:1 \|/);
+  assert.match(r.stdout, new RegExp(`orphan ${n} 件は案に入れず`));
   // snapshot が無ければ、場所と作り方を出して止まる
   fs.rmSync(path.join(work, "state"), { recursive: true });
   const none = spawnSync(process.execPath, [path.join(sync, "scripts", "draft-allowlist.mjs")], { encoding: "utf8", env });
   assert.equal(none.status, 2);
   assert.match(none.stderr, new RegExp(`${path.join(work, "state", "figma-snapshot.json")}）がありません`));
+});
+
+scenario("スキルのフォルダだけで足りる：各リポジトリに置くもののひな形（許容リスト・Swift のスクリプト）はスキルの templates/ にある", () => {
+  assert.equal(templatesDir, path.resolve(sync, "..", "templates"));
+  for (const f of ["allowlist.json", "swift/scripts/symbol-graph.sh", "swift/scripts/swift-code-connect.cjs"]) assert.ok(fs.existsSync(path.join(templatesDir, f)), f);
+  assert.ok(fs.statSync(path.join(templatesDir, "swift/scripts/symbol-graph.sh")).mode & 0o100, "symbol-graph.sh に実行権限が無い");
+  JSON.parse(fs.readFileSync(path.join(templatesDir, "allowlist.json"), "utf8"));
+});
+
+scenario("場所の環境変数の相対パス：絶対パスと ~ は相対ではない", () => {
+  assert.deepEqual(relativeLocations({ DS_SYNC_HOME: "ds", DS_SYNC_CONFIG: "/abs/p.json", DS_SYNC_STATE_DIR: "~/s", DS_SYNC_TOKENS_FILE: "./t.env" }), [
+    { name: "DS_SYNC_HOME", value: "ds" },
+    { name: "DS_SYNC_TOKENS_FILE", value: "./t.env" },
+  ]);
+  assert.deepEqual(relativeLocations({ DS_SYNC_HOME: "~" }), []);
 });
 
 scenario("テストは本物の ~/ds-sync に触らない（HOME・DS_SYNC_HOME は一時フォルダ）", () => {

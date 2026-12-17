@@ -22,10 +22,23 @@ export const NOTION_STEPS = [
   "親ページの URL（「リンクをコピー」）を、notion-setup の --parent に渡す",
 ];
 
+/**
+ * A mistake in what the person asked for (no --parent, already set up, no token, …): ds-sync.mjs
+ * prints the message (the reason and how to fix it) without a stack trace and exits with 2, like
+ * every other setup error (README 5).
+ */
+export class SetupError extends Error {
+  constructor(message) {
+    super(message);
+    this.name = "SetupError";
+    this.exitCode = 2;
+  }
+}
+
 /** A page ID from a Notion URL or an ID (32 hex digits, with or without dashes), as a dashed UUID. */
 export function pageIdOf(input) {
   const hex = String(input ?? "").split(/[?#]/)[0].replaceAll("-", "").match(/[0-9a-f]{32}(?![0-9a-f])/gi)?.pop();
-  if (!hex) throw new Error(`親ページの URL か ID が読めません: ${input}（Notion のページの「リンクをコピー」の URL を渡す）`);
+  if (!hex) throw new SetupError(`親ページの URL か ID が読めません: ${input}（Notion のページの「リンクをコピー」の URL を渡す）`);
   const h = hex.toLowerCase();
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
 }
@@ -47,11 +60,19 @@ async function call(fetchImpl, token, method, path, body) {
   throw new Error(`Notion ${method} ${path} -> HTTP ${res.status}。${hint}${text.slice(0, 300)}`);
 }
 
-/** Write notion.dataSourceId into platforms.json, keeping everything else (and the "$…" comments). */
+/**
+ * Write notion.dataSourceId into platforms.json, keeping everything else: the "$…" comments, the order
+ * of the keys (an existing "notion" stays where it is, a new one goes last), the indentation the file
+ * uses (2 spaces, as the template, when it cannot be told), and a newline at the end.
+ */
 export function writeDataSourceId(file, id) {
-  const raw = JSON.parse(fs.readFileSync(file, "utf8"));
+  const text = fs.readFileSync(file, "utf8");
+  const raw = JSON.parse(text);
   raw.notion = { ...(raw.notion ?? {}), dataSourceId: id };
-  fs.writeFileSync(file, JSON.stringify(raw, null, 2) + "\n");
+  const indent = text.match(/^[{[][ \t]*\r?\n([ \t]+)\S/)?.[1] ?? "  ";
+  const eol = text.includes("\r\n") ? "\r\n" : "\n";
+  const body = JSON.stringify(raw, null, indent).replaceAll("\n", eol);
+  fs.writeFileSync(file, body + eol);
 }
 
 /**
@@ -62,12 +83,12 @@ export async function notionSetup({ config, args = [], env = process.env, fetch:
   const opt = (n) => (args.includes(`--${n}`) ? args[args.indexOf(`--${n}`) + 1] : undefined);
   const flag = (n) => args.includes(`--${n}`);
   const token = env.NOTION_TOKEN;
-  if (!token) throw new Error(`NOTION_TOKEN がありません。${setTokensHint()}。Notion の準備:\n- ${NOTION_STEPS.join("\n- ")}`);
+  if (!token) throw new SetupError(`NOTION_TOKEN がありません。${setTokensHint()}。Notion の準備:\n- ${NOTION_STEPS.join("\n- ")}`);
   const columns = notionColumns(config);
   const existing = notionDataSourceId(config, env);
 
   if (flag("add-columns")) {
-    if (!existing) throw new Error("データソースがまだありません。先に notion-setup --parent <親ページの URL> で作ってください。");
+    if (!existing) throw new SetupError("データソースがまだありません。先に notion-setup --parent <親ページの URL> で作ってください。");
     const ds = await call(fetchImpl, token, "GET", `/data_sources/${existing}`);
     const have = new Set(Object.keys(ds.properties ?? {}));
     const missing = Object.keys(columns).filter((n) => !have.has(n));
@@ -79,9 +100,9 @@ export async function notionSetup({ config, args = [], env = process.env, fetch:
   }
 
   if (existing && !flag("force")) {
-    throw new Error(`データソースは設定済みです（${existing}${env.NOTION_DATA_SOURCE_ID ? "。NOTION_DATA_SOURCE_ID" : "。platforms.json の notion.dataSourceId"}）。作り直すなら --force、プラットフォームを足したなら --add-columns。`);
+    throw new SetupError(`データソースは設定済みです（${existing}${env.NOTION_DATA_SOURCE_ID ? "。NOTION_DATA_SOURCE_ID" : "。platforms.json の notion.dataSourceId"}）。作り直すなら --force、プラットフォームを足したなら --add-columns。`);
   }
-  if (!opt("parent")) throw new Error(`--parent <親ページの URL か ID> を渡してください。Notion の準備:\n- ${NOTION_STEPS.join("\n- ")}`);
+  if (!opt("parent") || opt("parent").startsWith("--")) throw new SetupError(`--parent <親ページの URL か ID> を渡してください。Notion の準備:\n- ${NOTION_STEPS.join("\n- ")}`);
   const parent = pageIdOf(opt("parent"));
   const db = await call(fetchImpl, token, "POST", "/databases", {
     parent: { type: "page_id", page_id: parent },

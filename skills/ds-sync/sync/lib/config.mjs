@@ -7,7 +7,8 @@
 //   $DS_SYNC_HOME/.platforms/<id>    the fetched repositories
 //   $DS_SYNC_HOME/proposals/         allowlist drafts (scripts/draft-allowlist.mjs)
 // `~` is expanded in all of these (and in "dir" and --repo). Relative DS_SYNC_* paths are taken from
-// the current directory; a relative "dir" in platforms.json from the work folder.
+// the current directory (doctor makes them 要対応, the other commands warn: relativeLocations); a
+// relative "dir" in platforms.json from the work folder.
 // Settings are read when a command runs, not when a module is imported, so the tests can import the
 // commands without a work folder.
 import fs from "node:fs";
@@ -34,6 +35,30 @@ export const stateDirOf = (env = process.env) => path.resolve(env.DS_SYNC_STATE_
 export const platformsDirOf = (env = process.env) => path.join(homeDir(env), ".platforms");
 export const proposalsDirOf = (env = process.env) => path.join(homeDir(env), "proposals");
 
+/** Where the full description is: the README of the repository this skill is distributed from. */
+export const README_URL = "https://github.com/mnoritake-figma/ds-sync";
+/** "配布元の README（URL）の 4.1": a reference to a section of it, for messages (the skill's folder has no README). */
+export const readme = (section) => `配布元の README（${README_URL}）の ${section}`;
+/** The skill's own templates (allowlist.json, swift/scripts/), next to SKILL.md. */
+export const templatesDir = path.join(syncDir, "..", "templates");
+
+/** Why a run writes nothing to Notion when it lacks the token or the data source (run and notion say the same). */
+export const NOTION_MISSING = "NOTION_TOKEN か、データソースの ID（platforms.json の notion.dataSourceId か NOTION_DATA_SOURCE_ID）が無い";
+
+/** The location settings this file reads, with the value given. */
+export const LOCATION_VARIABLES = ["DS_SYNC_HOME", "DS_SYNC_CONFIG", "DS_SYNC_STATE_DIR", "DS_SYNC_TOKENS_FILE"];
+/**
+ * The location settings given as a relative path (neither absolute nor `~`): they are taken from the
+ * current directory, so a scheduled run started somewhere else would read and write another place.
+ * Returns [{ name, value }].
+ */
+export function relativeLocations(env = process.env) {
+  return LOCATION_VARIABLES.filter((n) => env[n] && !path.isAbsolute(env[n]) && env[n] !== "~" && !env[n].startsWith("~/")).map((name) => ({ name, value: env[name] }));
+}
+/** The warning run and the other commands print for relativeLocations (doctor makes it 要対応). */
+export const relativeLocationsMessage = (list) =>
+  `${list.map((x) => `${x.name}=${x.value}`).join("、")} が相対パスです。起動した場所（今は ${process.cwd()}）からの場所として読むので、予約実行では別の場所を読み書きすることがあります。絶対パスか ~ で始まるパスにしてください。`;
+
 /** How to make the work folder (doctor and the error of a missing platforms.json). */
 export const setupHint = (env = process.env) =>
   env.DS_SYNC_CONFIG
@@ -55,14 +80,14 @@ export function loadConfig(env = process.env) {
   const file = configPath(env);
   if (!fs.existsSync(file)) {
     throw new Error(
-      `${file} がありません。作業フォルダを作り、ひな形をコピーして導入先の値（Figma のファイルキー・リポジトリ）を書いてください: ${setupHint(env)}（README の「初回セットアップ」）。`,
+      `${file} がありません。作業フォルダを作り、ひな形をコピーして導入先の値（Figma のファイルキー・リポジトリ）を書いてください: ${setupHint(env)}（${readme("10（初回セットアップ）")}）。`,
     );
   }
   const config = JSON.parse(fs.readFileSync(file, "utf8"));
   const left = placeholders(config);
   if (left.length) throw new Error(`${file} に、ひな形の値（<…>）が残っています:\n- ${left.join("\n- ")}`);
   if (!config.fileKey || !Array.isArray(config.platforms) || !config.platforms.length) {
-    throw new Error(`${file} に fileKey と platforms（1 つ以上）を書いてください（README の 4.1）。`);
+    throw new Error(`${file} に fileKey と platforms（1 つ以上）を書いてください（${readme("4.1")}）。`);
   }
   for (const p of config.platforms) {
     for (const k of ["id", "name", "repo", "codeCheck"]) if (!p[k]) throw new Error(`${file}: platforms の ${p.id ?? "(id なし)"} に ${k} がありません。`);

@@ -65,6 +65,7 @@ const json = (body, status = 200) => new Response(JSON.stringify(body), { status
 const { doctor, formatDoctor, preflight } = await import("../lib/doctor.mjs");
 const okFetch = async (url) => (String(url).includes("api.figma.com") ? json({ meta: { component_sets: [{}, {}] } }) : json({ object: "data_source" }));
 const item = (r, name) => r.items.find((i) => i.name.startsWith(name));
+const items = (r, name) => r.items.filter((i) => i.name.startsWith(name));
 
 await scenario("doctor: すべてそろっていれば必須の要対応は 0 件。トークンの値は出さない", async () => {
   const env = { DS_SYNC_CONFIG: configFile(config), FIGMA_TOKEN: SECRET, NOTION_TOKEN: NOTION_SECRET, NOTION_DATA_SOURCE_ID: "ds-1", DS_SYNC_STATE_DIR: tmp("state") };
@@ -96,7 +97,7 @@ await scenario("doctor: 作業フォルダが無ければ作り方（mkdir と p
   const none = await doctor({ syncDir: sync, env: { HOME: home, FIGMA_TOKEN: SECRET }, offline: true, git: () => "" });
   assert.equal(item(none, "作業フォルダ").status, "ng");
   assert.match(item(none, "作業フォルダ").detail, new RegExp(`${path.join(home, "ds-sync")} が無い（DS_SYNC_HOME の既定）`));
-  assert.equal(item(none, "作業フォルダ").fix, `作業フォルダを作って設定のひな形を置く: mkdir -p ~/ds-sync && cp ${path.join(sync, "platforms.example.json")} ~/ds-sync/platforms.json（README の 10.3）`);
+  assert.equal(item(none, "作業フォルダ").fix, `作業フォルダを作って設定のひな形を置く: mkdir -p ~/ds-sync && cp ${path.join(sync, "platforms.example.json")} ~/ds-sync/platforms.json（配布元の README（https://github.com/mnoritake-figma/ds-sync）の 10.3）`);
   assert.match(item(none, "platforms.json").detail, new RegExp(`${path.join(home, "ds-sync", "platforms.json")} がありません`));
   // その手順のとおりに作ると、作業フォルダは OK。platforms.json はひな形の値が残っていると言う
   fs.mkdirSync(path.join(home, "ds-sync"));
@@ -125,6 +126,39 @@ await scenario("doctor: git は 2.31 以上（トークンを環境変数で渡�
   assert.equal(old.failed, 1);
   // 指定しなければ、手元の git の版を読む
   assert.ok(item(await doctor({ syncDir: sync, env, offline: true, git: () => "" }), "git"));
+});
+
+await scenario("doctor: 場所の環境変数（DS_SYNC_HOME など）が相対パスなら要対応。run などは警告", async () => {
+  const env = { DS_SYNC_CONFIG: configFile(config), FIGMA_TOKEN: SECRET };
+  for (const name of ["DS_SYNC_HOME", "DS_SYNC_CONFIG", "DS_SYNC_STATE_DIR", "DS_SYNC_TOKENS_FILE"]) {
+    const r = await doctor({ syncDir: sync, env: { ...env, [name]: "relative/place" }, offline: true, git: () => "", gitVersion: "git version 2.43.0" });
+    assert.equal(item(r, "場所の環境変数").status, "ng", name);
+    assert.match(item(r, "場所の環境変数").detail, new RegExp(`${name}=relative/place が相対パス`));
+    assert.match(item(r, "場所の環境変数").fix, /絶対パスか ~/);
+  }
+  const tilde = await doctor({ syncDir: sync, env: { ...env, DS_SYNC_STATE_DIR: "~/state", DS_SYNC_TOKENS_FILE: "~/t.env" }, offline: true, git: () => "", gitVersion: "git version 2.43.0" });
+  assert.equal(items(tilde, "場所の環境変数").length, 0, "~ で始まるパスは相対ではない");
+  const stateDir = tmp("cli-rel");
+  fs.writeFileSync(path.join(stateDir, "report.json"), JSON.stringify({ checkedAt: "2000-01-01T00:00:00Z", platforms: {} }));
+  fs.writeFileSync(path.join(stateDir, "figma-snapshot.json"), JSON.stringify({ fileKey: config.fileKey, format: 2, components: {} }));
+  const cli = spawnSync(process.execPath, [path.join(sync, "ds-sync.mjs"), "notion"], { encoding: "utf8", cwd: path.dirname(stateDir), env: { ...process.env, DS_SYNC_CONFIG: configFile(config), DS_SYNC_STATE_DIR: path.basename(stateDir) } });
+  assert.equal(cli.status, 0, cli.stderr);
+  assert.match(cli.stderr, /::warning::DS_SYNC_STATE_DIR=ds-cli-rel-\w+ が相対パスです/);
+});
+
+await scenario("run の前の確認（preflight）: キーチェーンがロックされていれば「無い」ではなく、ロックされていると出す", async () => {
+  const env = { DS_SYNC_CONFIG: configFile(config) };
+  const locked = () => {
+    throw Object.assign(new Error("locked"), { status: 36, stderr: "User interaction is not allowed." });
+  };
+  const notFound = () => {
+    throw Object.assign(new Error("not found"), { status: 44, stderr: "" });
+  };
+  const a = preflight({ syncDir: sync, env, keychain: true, security: locked }).join("\n");
+  assert.match(a, /FIGMA_TOKEN.*を読めません: キーチェーンがロックされていて読めない/);
+  assert.ok(!/がありません/.test(a), a);
+  const b = preflight({ syncDir: sync, env, keychain: true, security: notFound }).join("\n");
+  assert.match(b, /FIGMA_TOKEN.*がありません（環境変数にもファイルにもキーチェーンにも無い）/);
 });
 
 await scenario("doctor: 届かない（プロキシ・許可リスト）・トークンが違う・Notion の ID が片方だけ、を見分ける", async () => {

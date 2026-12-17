@@ -2,6 +2,7 @@
 // platform. ds-sync owns the machine columns only; 担当 and メモ are left for people to edit.
 import { ALLOW_CATEGORIES, describeIssue, describeIssues, STATUS } from "./check.mjs";
 import { hash } from "./figma.mjs";
+import { NOTION_MISSING } from "./config.mjs";
 
 const API = "https://api.notion.com/v1";
 const VERSION = "2025-09-03";
@@ -83,7 +84,7 @@ export const HUMAN_COLUMNS = ["担当", "メモ"];
 export async function syncNotion({ config, report, snapshot, dataSourceId = process.env.NOTION_DATA_SOURCE_ID }) {
   const dataSource = dataSourceId;
   if (!process.env.NOTION_TOKEN || !dataSource) {
-    console.log("::notice::NOTION_TOKEN か NOTION_DATA_SOURCE_ID が無いので Notion への書き出しを飛ばします。");
+    console.log(`::notice::${NOTION_MISSING}ので Notion への書き出しを飛ばします。`);
     return null;
   }
   if (!snapshot) throw new Error("Figma のスナップショット（state の figma-snapshot.json）がありません。先に snapshot を実行してください。");

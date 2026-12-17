@@ -10,7 +10,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { notionDataSourceId } from "../lib/config.mjs";
-import { notionSetup, pageIdOf } from "../lib/notion-setup.mjs";
+import { notionSetup, pageIdOf, writeDataSourceId } from "../lib/notion-setup.mjs";
 import { HUMAN_COLUMNS, notionColumns, syncNotion } from "../lib/notion.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -142,13 +142,58 @@ await scenario("notion-setup: トークンが無い・親ページが無い・�
   assert.equal(pageIdOf("01234567-89ab-cdef-0123-456789abcdef"), "01234567-89ab-cdef-0123-456789abcdef");
 });
 
-await scenario("CLI: notion-setup はトークンが無ければ通信せずに止まる（終了コード 1）", () => {
+await scenario("CLI: notion-setup はトークンが無ければ通信せずに止まる（設定の誤りなので終了コード 2）", () => {
   const { dir } = work();
   const env = { ...process.env, DS_SYNC_HOME: dir };
   delete env.NOTION_TOKEN;
   const r = spawnSync(process.execPath, [path.join(sync, "ds-sync.mjs"), "notion-setup", "--parent", PAGE], { encoding: "utf8", env });
-  assert.equal(r.status, 1, r.stdout + r.stderr);
+  assert.equal(r.status, 2, r.stdout + r.stderr);
   assert.match(r.stderr, /NOTION_TOKEN がありません/);
+});
+
+await scenario("notion-setup: platforms.json を書き直すとき、2 スペースの字下げ・末尾の改行・キーの並びを保つ（notion が既にあればその位置のまま）", async () => {
+  const dir = tmp("indent");
+  const file = path.join(dir, "platforms.json");
+  const ordered = { $comment: "c", fileKey: "K", notion: { dataSourceId: "old", note: "残す" }, platforms: [{ id: "a" }], skipPages: ["Icons"] };
+  fs.writeFileSync(file, JSON.stringify(ordered, null, 2) + "\n");
+  writeDataSourceId(file, "new-id");
+  assert.equal(fs.readFileSync(file, "utf8"), JSON.stringify({ ...ordered, notion: { dataSourceId: "new-id", note: "残す" } }, null, 2) + "\n");
+  // notion が無ければ最後に足す。改行の無いファイルにも末尾の改行を付ける
+  const noNotion = { fileKey: "K", platforms: [], zLast: 1 };
+  fs.writeFileSync(file, JSON.stringify(noNotion, null, 2));
+  writeDataSourceId(file, "id2");
+  const text = fs.readFileSync(file, "utf8");
+  assert.equal(text, JSON.stringify({ ...noNotion, notion: { dataSourceId: "id2" } }, null, 2) + "\n");
+  assert.deepEqual(Object.keys(JSON.parse(text)), ["fileKey", "platforms", "zLast", "notion"]);
+  // ほかの字下げ（タブ・4 スペース）のファイルは、その字下げのまま
+  for (const indent of ["\t", "    "]) {
+    fs.writeFileSync(file, JSON.stringify(noNotion, null, indent) + "\n");
+    writeDataSourceId(file, "id3");
+    assert.equal(fs.readFileSync(file, "utf8"), JSON.stringify({ ...noNotion, notion: { dataSourceId: "id3" } }, null, indent) + "\n", JSON.stringify(indent));
+  }
+});
+
+await scenario("notion-setup（コマンド）: 人の操作の誤り（--parent が無い・既に設定済み・トークンが無い）は、stack trace を出さずに理由と直し方を出して終了コード 2", async () => {
+  const run = (cfg, args, extra = {}) => {
+    const w = work(cfg);
+    const env = { ...process.env, HOME: w.env.HOME, DS_SYNC_HOME: w.dir, NOTION_TOKEN: TOKEN, ...extra };
+    delete env.NOTION_DATA_SOURCE_ID;
+    return spawnSync(process.execPath, [path.join(sync, "ds-sync.mjs"), "notion-setup", ...args], { encoding: "utf8", env });
+  };
+  const noParent = run(config, []);
+  assert.equal(noParent.status, 2, noParent.stderr);
+  assert.match(noParent.stderr, /::error::--parent <親ページの URL か ID> を渡してください。Notion の準備:/);
+  const done = run({ ...config, notion: { dataSourceId: "ds-1" } }, ["--parent", PAGE]);
+  assert.equal(done.status, 2, done.stderr);
+  assert.match(done.stderr, /データソースは設定済みです（ds-1。platforms\.json の notion\.dataSourceId）。作り直すなら --force/);
+  const noToken = run(config, ["--parent", PAGE], { NOTION_TOKEN: "" });
+  assert.equal(noToken.status, 2, noToken.stderr);
+  const badUrl = run(config, ["--parent", "https://www.notion.so/no-id-here"]);
+  assert.equal(badUrl.status, 2, badUrl.stderr);
+  for (const r of [noParent, done, noToken, badUrl]) {
+    assert.doesNotMatch(r.stderr, /\n\s+at /, `stack trace が出ている:\n${r.stderr}`);
+    assert.ok(!(r.stdout + r.stderr).includes(TOKEN));
+  }
 });
 
 console.log(results.join("\n"));

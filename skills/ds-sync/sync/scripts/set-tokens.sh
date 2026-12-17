@@ -8,6 +8,7 @@
 #   bash <スキルのフォルダ>/sync/scripts/set-tokens.sh --store keychain         キーチェーンに保存する（macOS）
 #   bash <スキルのフォルダ>/sync/scripts/set-tokens.sh --status                 ファイルとキーチェーンに、各トークンがあるかだけを出す
 #   bash <スキルのフォルダ>/sync/scripts/set-tokens.sh --delete <名前>          ファイルから 1 つ消す（--store keychain ならキーチェーンから）
+# 保存と --delete は端末が無いと止まる（エージェントのシェルからは保存も削除もできない）。--status は端末が無くても動く。
 #
 # ファイルのとき：値は read -s（画面に出さない）で受け取り、すぐに printf（bash の組み込み）でファイルに書いて
 # 変数から消す。値はコマンドラインの引数（ps で見えるもの）にも、外部のコマンドの引数にも、シェルの履歴・ログにも
@@ -95,6 +96,14 @@ keychain_off_reason() {
 # Presence only: without -w, security prints the item's attributes, never the password (and they go to /dev/null).
 in_keychain() { security find-generic-password -s "$SERVICE" -a "$1" >/dev/null 2>&1; }
 
+# The agent's shell has no terminal: saving and deleting are for a person in their own terminal only
+# (--status, which shows presence only, works anywhere).
+need_terminal() {
+  if [ ! -t 0 ] || [ ! -t 1 ]; then
+    die "このスクリプトは、自分のターミナル（Terminal.app など）で実行してください。エージェントには実行させず、トークンの値もエージェントに渡さないでください。"
+  fi
+}
+
 need_keychain() {
   local why
   if why="$(keychain_off_reason)"; then
@@ -135,6 +144,7 @@ if [ "$action" = "delete" ]; then
   known "$target" || die "消す名前を指定してください: ${NAMES[*]}"
   if [ "$store" = "keychain" ]; then
     need_keychain
+    need_terminal
     if in_keychain "$target"; then
       security delete-generic-password -s "$SERVICE" -a "$target" >/dev/null 2>&1
       echo "$target をキーチェーンから消しました。"
@@ -143,6 +153,7 @@ if [ "$action" = "delete" ]; then
     fi
     exit 0
   fi
+  need_terminal
   if ! in_file "$target" && ! grep -Eq "^[[:space:]]*$target[[:space:]]*=" "$FILE" 2>/dev/null; then
     echo "$target はファイル（$FILE_SPEC）に保存されていません。"
     exit 0
@@ -160,9 +171,7 @@ if [ "$action" = "delete" ]; then
 fi
 
 # ---- save. Interactive only: the agent's shell has no terminal, so it cannot run this part (that is intended).
-if [ ! -t 0 ] || [ ! -t 1 ]; then
-  die "このスクリプトは、自分のターミナル（Terminal.app など）で実行してください。エージェントには実行させず、トークンの値もエージェントに渡さないでください。"
-fi
+need_terminal
 
 if [ "$store" = "keychain" ]; then
   need_keychain

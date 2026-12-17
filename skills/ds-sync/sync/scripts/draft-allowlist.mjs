@@ -87,6 +87,7 @@ const draft = {
 };
 const notAllowlistable = {};
 const templateFixes = [];
+const skippedOrphans = []; // templates whose node is not in Figma: nothing to allow, listed in the review
 for (const p of config.platforms) {
   if (!dirs[p.id] || !fs.existsSync(dirs[p.id])) continue;
   draft.$generatedFrom.commits[p.id] = head(dirs[p.id]);
@@ -95,7 +96,11 @@ for (const p of config.platforms) {
   const entries = {};
   for (const [id, x] of Object.entries(r.results)) {
     const fig = snapshot.components[id];
-    if (!fig) continue; // orphan: the template points at a node that is not in Figma (nothing to allow)
+    if (!fig) {
+      // orphan: the template points at a node that is not in Figma (nothing to allow; the template is fixed or removed)
+      if (x.status === "orphan") skippedOrphans.push({ platform: p.name, id, name: x.name, template: x.template });
+      continue;
+    }
     for (const i of x.issues ?? []) {
       const fix = TEMPLATE_FIXES[`${p.id}:${fig.name}:${i.prop}`];
       if (i.kind === "code_prop_unmapped" && fix) {
@@ -174,6 +179,14 @@ const md = [
   "|---|---|---|---|---|",
   ...required.map((r) => `| ${r.map(cell).join(" | ")} |`),
   "",
+  `## 案に入れなかった orphan（${skippedOrphans.length} 件）`,
+  "",
+  "テンプレートが指すノードが Figma に無い（orphan）ので、許容リストの案は作りません。テンプレートの url を直すか、テンプレートを消します。",
+  "",
+  "| プラットフォーム | 部品の名前 | ノード ID | テンプレート |",
+  "|---|---|---|---|",
+  ...skippedOrphans.map((r) => `| ${[r.platform, r.name, r.id, r.template].map(cell).join(" | ")} |`),
+  "",
 ].join("\n");
 fs.writeFileSync(path.join(path.dirname(out), "allowlist-review.md"), md);
-console.log(`${out}: ${config.platforms.map((p) => `${p.id} ${draft[p.id]?.count ?? "-"} 件`).join(" / ")}`);
+console.log(`${out}: ${config.platforms.map((p) => `${p.id} ${draft[p.id]?.count ?? "-"} 件`).join(" / ")}${skippedOrphans.length ? `（orphan ${skippedOrphans.length} 件は案に入れず、allowlist-review.md に一覧: ${skippedOrphans.map((x) => x.name).join("、")}）` : ""}`);

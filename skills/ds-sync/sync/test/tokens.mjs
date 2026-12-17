@@ -260,7 +260,8 @@ await scenario("CLI: 権限が緩いファイルなら、run などは警告を�
   assert.ok(!(r.stdout + r.stderr).includes(FILE_FIGMA));
 });
 
-await scenario("set-tokens.sh: --status はファイルとキーチェーンそれぞれの有無だけ、--delete は --store に応じて 1 つ消す。値を引数にも出力にも出さない", () => {
+await scenario("set-tokens.sh: --status はファイルとキーチェーンそれぞれの有無だけ（端末が無くてもよい）、--delete は --store に応じて 1 つ消す（端末が無ければ止まる）。値を引数にも出力にも出さない", () => {
+  if (!python) return "skip";
   const fake = fakeBin({ items: { FIGMA_TOKEN: FIGMA } });
   const { file } = tokenFile(`# memo\nNOTION_TOKEN=${FILE_NOTION}\nCHECKOUT_TOKEN=""\nOTHER=keep\n`);
   const env = withPath(fake.bin, { ...process.env, DS_SYNC_KEYCHAIN: "1", DS_SYNC_TOKENS_FILE: file });
@@ -270,14 +271,23 @@ await scenario("set-tokens.sh: --status はファイルとキーチェーンそ�
   assert.match(status.stdout, /キーチェーン（サービス名 ds-sync）\n {2}FIGMA_TOKEN: 保存あり\n {2}NOTION_TOKEN: 無し/);
   assert.ok(![FIGMA, FILE_NOTION].some((v) => status.stdout.includes(v)));
   assert.doesNotMatch(fake.calls(), / -w/, "--status で値を読んだ");
-  const del = spawnSync("bash", [script, "--delete", "NOTION_TOKEN"], { encoding: "utf8", env });
-  assert.equal(del.status, 0, del.stderr);
+  const before = fs.readFileSync(file, "utf8");
+  const noTty = spawnSync("bash", [script, "--delete", "NOTION_TOKEN"], { encoding: "utf8", env });
+  assert.equal(noTty.status, 2, "端末が無いのに消した");
+  assert.match(noTty.stderr, /自分のターミナル（Terminal\.app など）で実行してください/);
+  assert.equal(fs.readFileSync(file, "utf8"), before);
+  const noTtyKc = spawnSync("bash", [script, "--store", "keychain", "--delete", "FIGMA_TOKEN"], { encoding: "utf8", env });
+  assert.equal(noTtyKc.status, 2);
+  assert.ok(fs.existsSync(path.join(fake.store, "FIGMA_TOKEN")), "端末が無いのにキーチェーンから消した");
+  assert.doesNotMatch(fake.calls(), /delete-generic-password/);
+  const del = inTerminal(["bash", script, "--delete", "NOTION_TOKEN"], [], env);
+  assert.equal(del.status, 0, del.stdout);
   assert.match(del.stdout, /NOTION_TOKEN をファイル（.*）から消しました/);
   assert.equal(fs.readFileSync(file, "utf8"), `# memo\nCHECKOUT_TOKEN=""\nOTHER=keep\n`, "ほかの行は残す");
   assert.equal(mode(file), 0o600);
   assert.ok(fs.existsSync(path.join(fake.store, "FIGMA_TOKEN")), "--store が無ければキーチェーンは消さない");
-  const delKc = spawnSync("bash", [script, "--store", "keychain", "--delete", "FIGMA_TOKEN"], { encoding: "utf8", env });
-  assert.equal(delKc.status, 0, delKc.stderr);
+  const delKc = inTerminal(["bash", script, "--store", "keychain", "--delete", "FIGMA_TOKEN"], [], env);
+  assert.equal(delKc.status, 0, delKc.stdout);
   assert.ok(!fs.existsSync(path.join(fake.store, "FIGMA_TOKEN")));
   assert.equal(spawnSync("bash", [script, "--delete", "SOMETHING"], { encoding: "utf8", env }).status, 2, "知らない名前は消さない");
   assert.equal(spawnSync("bash", [script, "--store", "vault"], { encoding: "utf8", env }).status, 2, "知らない保存先");
