@@ -1,0 +1,31 @@
+{
+  "$comment": "テスト用の設定（テストが DS_SYNC_CONFIG で読む）。リポジトリは架空のもの。",
+  "fileKey": "SampleFileKey000000000",
+  "fileUrl": "https://www.figma.com/design/SampleFileKey000000000",
+  "platforms": [
+    {
+      "id": "fixture",
+      "name": "Fixture",
+      "repo": "example/fixture",
+      "figmaConfig": "figma.config.json",
+      "allowlist": "allow.json",
+      "codeCheck": "typescript"
+    },
+    {
+      "id": "react-native",
+      "name": "React Native",
+      "repo": "example/sample-ds-react-native",
+      "figmaConfig": "figma.config.json",
+      "allowlist": "ds-sync.allow.json",
+      "codeCheck": "typescript"
+    },
+    {
+      "id": "swift",
+      "name": "SwiftUI",
+      "repo": "example/sample-ds-swift",
+      "figmaConfig": "figma.config.json",
+      "allowlist": "ds-sync.allow.json",
+      "codeCheck": "swift-source"
+    }
+  ]
+}

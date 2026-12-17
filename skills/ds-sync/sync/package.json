@@ -1,0 +1,18 @@
+{
+  "name": "ds-sync",
+  "private": true,
+  "type": "module",
+  "description": "Deterministic drift check between a Figma library, Code Connect templates and component code",
+  "bin": {
+    "ds-sync": "./ds-sync.mjs"
+  },
+  "dependencies": {
+    "@figma/code-connect": "1.4.9",
+    "tree-sitter": "0.22.4",
+    "tree-sitter-swift": "0.7.1",
+    "typescript": "^5.4.0"
+  },
+  "scripts": {
+    "test": "node test/home.mjs && node test/tokens.mjs && node test/notion-setup.mjs && node test/run-templates.mjs && node test/outputs.mjs && node test/swift-code.mjs && node test/commands.mjs && node test/checkout.mjs"
+  }
+}

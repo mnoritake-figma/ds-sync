@@ -1,19 +1,10 @@
-# 依存（npm ci --prefix sync --ignore-scripts で入れる）
+# 依存（npm ci --prefix skills/ds-sync/sync --ignore-scripts で skills/ds-sync/sync/node_modules に入る）
 node_modules/
 
-# checkout-platforms.mjs が取ってくる各プラットフォームのリポジトリ（既定の場所）
-.platforms/
-
-# 公式 CLI の parse の出力（figma connect parse --outFile .code-connect/parsed.json）
-.code-connect/
-
-# 許容リストの案（sync/scripts/draft-allowlist.mjs の出力。人が見て各リポジトリの許容リストに写す）
-sync/proposals/
-
-# sync/state/（snapshot・report・publish-index）は無視しない。照合役のリポジトリに commit して残すなら、
-# ここで無視すると git add できなくなる（残し方は README の 10.5）。配布リポジトリには含めない。
+# 導入先の値と照合の状態（platforms.json・state/・.platforms/・proposals/）は、このリポジトリにもスキルのフォルダにも置かない。
+# すべて作業フォルダ（DS_SYNC_HOME、既定 ~/ds-sync）に置く（README の 0）。
 
 .DS_Store
 *.log
-!sync/test/fixtures/*.log
+!skills/ds-sync/sync/test/fixtures/*.log
 .env

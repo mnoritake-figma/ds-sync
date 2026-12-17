@@ -1,0 +1,3 @@
+{
+  "$comment": "ds-sync の許容リスト（ずれではあるが、わざとそうしているものと理由の台帳）。各プラットフォームのリポジトリに置き、作業フォルダ（~/ds-sync）の platforms.json の allowlist にその場所を書く。最初は空のまま照合し、直せないずれだけを理由付きで足す。書き方は ds-sync の配布元の README（https://github.com/mnoritake-figma/ds-sync）の 8。$ で始まるキーはコメント。"
+}
