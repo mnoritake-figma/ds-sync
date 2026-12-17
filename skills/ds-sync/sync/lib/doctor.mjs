@@ -5,7 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fetchable, gitIsRecentEnough, gitRunner, MIN_GIT, parseGitVersion, remoteHead } from "./checkout.mjs";
 import { configPath, homeDir, homeSpec, loadConfig, notionDataSourceId, platformDirs, readme, relativeLocations, setupHint, stateDirOf, templatesDir } from "./config.mjs";
-import { checkTokensFile, lookedIn, readToken, setTokensHint, SOURCE_LABEL, TOKENS, useKeychain } from "./tokens.mjs";
+import { checkTokensFile, LOOKED_IN, readToken, setTokensHint, SOURCE_LABEL, TOKENS } from "./tokens.mjs";
 
 export const REQUIRED_DEPENDENCIES = ["@figma/code-connect", "typescript", "tree-sitter", "tree-sitter-swift"];
 const NOTION_VERSION = "2025-09-03";
@@ -23,7 +23,7 @@ export const installHint = (syncDir) => `npm ci --prefix ${syncDir} --ignore-scr
  * What `run` needs before it starts (the rest of doctor only warns): settings, dependencies, FIGMA_TOKEN.
  * Returns the problems as sentences (empty when it can go on).
  */
-export function preflight({ syncDir, env = process.env, keychain, security }) {
+export function preflight({ syncDir, env = process.env }) {
   const problems = [];
   try {
     loadConfig(env);
@@ -33,10 +33,10 @@ export function preflight({ syncDir, env = process.env, keychain, security }) {
   const missing = missingDependencies(syncDir);
   if (missing.length) problems.push(`依存が入っていません（${missing.join("・")}）。${installHint(syncDir)} を実行してください。`);
   if (!env.FIGMA_TOKEN) {
-    // Missing, or there but unreadable (a locked keychain, a token file without permission): say which.
-    const t = readToken("FIGMA_TOKEN", { env, ...(keychain === undefined ? {} : { keychain }), ...(security ? { security } : {}) });
+    // Missing, or there but unreadable (a token file without permission, not a file): say which.
+    const t = readToken("FIGMA_TOKEN", { env });
     if (t.problem) problems.push(`FIGMA_TOKEN（Figma の REST API 用のプランアクセストークン）を読めません: ${t.problem}。`);
-    else problems.push(`FIGMA_TOKEN（Figma の REST API 用のプランアクセストークン）がありません（${lookedIn(env, keychain ?? useKeychain(env))}無い）。${setTokensHint()}。`);
+    else problems.push(`FIGMA_TOKEN（Figma の REST API 用のプランアクセストークン）がありません（${LOOKED_IN}無い）。${setTokensHint()}。`);
   }
   return problems;
 }
@@ -65,7 +65,7 @@ async function probe(fetchImpl, url, init) {
  * The checks. `fetch` and `git` can be replaced (tests). `offline`: no network at all (Figma, Notion,
  * git ls-remote). Returns { items: [{ status: "ok" | "ng" | "skip", name, detail, fix?, required }], failed }.
  */
-export async function doctor({ syncDir, args = [], env = process.env, offline = false, fetch: fetchImpl = globalThis.fetch, git = gitRunner(env), gitVersion, nodeVersion = process.versions.node, keychain, security } = {}) {
+export async function doctor({ syncDir, args = [], env = process.env, offline = false, fetch: fetchImpl = globalThis.fetch, git = gitRunner(env), gitVersion, nodeVersion = process.versions.node } = {}) {
   const items = [];
   const add = (status, name, detail, { fix, required = true } = {}) => items.push({ status, name, detail, ...(fix ? { fix } : {}), required });
 
@@ -81,13 +81,13 @@ export async function doctor({ syncDir, args = [], env = process.env, offline = 
       gitText = gitRunner(env)(["--version"]).trim();
     } catch (e) {
       gitText = null;
-      add("ng", "git", e.message, { fix: "git（2.31 以上）を入れる（Mac なら Homebrew の git など）" });
+      add("ng", "git", e.message, { fix: "git（2.31 以上）を入れる" });
     }
   }
   if (gitText !== null) {
     const v = parseGitVersion(gitText);
     if (gitIsRecentEnough(v)) add("ok", "git", String(gitText).replace(/^git version /, "v"));
-    else add("ng", "git", `${gitText || "版を読めない"}（${MIN_GIT.join(".")} 以上が要る。トークンを引数ではなく環境変数で git に渡すため）`, { fix: `git を ${MIN_GIT.join(".")} 以上に更新する（Mac なら Homebrew の git など）` });
+    else add("ng", "git", `${gitText || "版を読めない"}（${MIN_GIT.join(".")} 以上が要る。トークンを引数ではなく環境変数で git に渡すため）`, { fix: `git を ${MIN_GIT.join(".")} 以上に更新する` });
   }
 
   // where things are: a relative DS_SYNC_* is read from the current directory, which differs between a
@@ -106,16 +106,12 @@ export async function doctor({ syncDir, args = [], env = process.env, offline = 
   try {
     config = loadConfig(env);
     const missing = [];
-    const unused = [];
     for (const p of config.platforms) {
       if (!p.figmaConfig) missing.push(`${p.id}: figmaConfig`);
-      if ("symbolGraph" in p) unused.push(`${p.id}: symbolGraph`);
       if (p.codeCheck === "swift-source" && p.minimumAccessLevel && !["private", "fileprivate", "internal", "package", "public", "open"].includes(p.minimumAccessLevel)) missing.push(`${p.id}: minimumAccessLevel（Swift のアクセスレベル）`);
     }
     if (missing.length) add("ng", "platforms.json", `足りない項目: ${missing.join("、")}`, { fix: `${readme("4.1")} を見て書き足す` });
     else add("ok", "platforms.json", `${configPath(env)}（プラットフォーム ${config.platforms.length} 件: ${config.platforms.map((p) => p.id).join("・")}）`);
-    // symbolGraph: read by the Swift symbol graph reader, which is gone. It is ignored, so only noted.
-    if (unused.length) add("ng", "platforms.json の要らない項目", `${unused.join("、")}（Swift はソースを直接読むので使わない。書いてあっても無視する）`, { fix: "消してよい", required: false });
   } catch (e) {
     add("ng", "platforms.json", e.message.split("\n").map((l) => l.trim()).filter(Boolean).join(" "), { fix: e.fix ?? `${fs.existsSync(configPath(env)) ? "" : `${setupHint(env)} でひな形を置き、`}<…> を導入先の値にする（${readme("10.3")}）` });
   }
@@ -161,20 +157,18 @@ export async function doctor({ syncDir, args = [], env = process.env, offline = 
     }
   }
 
-  // tokens (presence and where from only: the environment, the token file or the macOS keychain, via set-tokens.sh)
-  const tokenOptions = { env, ...(keychain === undefined ? {} : { keychain }), ...(security ? { security } : {}) };
-  const tokens = Object.fromEntries(Object.keys(TOKENS).map((n) => [n, readToken(n, tokenOptions)]));
+  // tokens (presence and where from only: the environment or the token file, via set-tokens.sh)
+  const tokens = Object.fromEntries(Object.keys(TOKENS).map((n) => [n, readToken(n, { env })]));
   const where = (t) => `設定あり（${SOURCE_LABEL[t.source]}）`;
   const tokenFile = checkTokensFile(env);
   if (tokenFile.problems.length) add("ng", "トークンのファイル", `${tokenFile.problems.join("、")}（値は表示しない）`, { fix: tokenFile.fixes.join(" と ") });
   else if (tokenFile.exists) add("ok", "トークンのファイル", `${tokenFile.spec}（本人だけが読める。値は表示しない）`);
-  else add("ok", "トークンのファイル", `${tokenFile.spec} は無い（set-tokens.sh で作れる。環境変数かキーチェーンを使うなら不要）`, { required: false });
+  else add("ok", "トークンのファイル", `${tokenFile.spec} は無い（set-tokens.sh で作れる。環境変数を使うなら不要）`, { required: false });
   const figma = tokens.FIGMA_TOKEN;
-  const usesKeychain = keychain ?? useKeychain(env);
   if (figma.value) add("ok", "FIGMA_TOKEN", where(figma));
   else
-    add("ng", "FIGMA_TOKEN", figma.problem ?? `無い（${lookedIn(env, usesKeychain)}無い）`, {
-      fix: !figma.problem ? `${TOKENS.FIGMA_TOKEN.what}を作り、${setTokensHint()}` : /キーチェーン/.test(figma.problem) ? "Mac にログインした状態で動かす（キーチェーンが開いている必要がある）" : `ファイルの持ち主と権限を確かめる（chmod 600 ${tokenFile.spec}）`,
+    add("ng", "FIGMA_TOKEN", figma.problem ?? `無い（${LOOKED_IN}無い）`, {
+      fix: !figma.problem ? `${TOKENS.FIGMA_TOKEN.what}を作り、${setTokensHint()}` : `ファイルの持ち主と権限を確かめる（chmod 600 ${tokenFile.spec}）`,
     });
   const notionToken = tokens.NOTION_TOKEN;
   const dataSourceId = config ? notionDataSourceId(config, env) : env.NOTION_DATA_SOURCE_ID || null;

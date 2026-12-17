@@ -78,13 +78,6 @@ function placeholders(value, at = "") {
 
 /** How the code side of a platform is read ("codeCheck"; the readers are in lib/code/index.mjs). */
 export const CODE_CHECK_KINDS = ["typescript", "swift-source"];
-/** Kinds that were removed, and what to write instead. */
-const REMOVED_CODE_CHECKS = {
-  "swift-symbolgraph": {
-    message: '"swift-source" にしてください（Swift のソースをビルドせずに直接読むので、symbol graph は要りません）',
-    fix: 'platforms.json の codeCheck を "swift-source" にする（"symbolGraph" の項目は使わないので消してよい）',
-  },
-};
 /** A mistake in platforms.json: the commands stop with 2 (a setup error), doctor shows `fix`. */
 const configError = (message, fix) => Object.assign(new Error(message), { exitCode: 2, fix });
 
@@ -103,8 +96,6 @@ export function loadConfig(env = process.env) {
   }
   for (const p of config.platforms) {
     for (const k of ["id", "name", "repo", "codeCheck"]) if (!p[k]) throw new Error(`${file}: platforms の ${p.id ?? "(id なし)"} に ${k} がありません。`);
-    const removed = REMOVED_CODE_CHECKS[p.codeCheck];
-    if (removed) throw configError(`${file}: platforms の ${p.id} の codeCheck "${p.codeCheck}" は使えなくなりました。${removed.message}（${readme("4.1")}）。`, removed.fix);
     if (!CODE_CHECK_KINDS.includes(p.codeCheck))
       throw configError(`${file}: platforms の ${p.id} の codeCheck "${p.codeCheck}" を読めません。${CODE_CHECK_KINDS.map((k) => `"${k}"`).join(" か ")} にしてください（${readme("4.1")}）。`, `codeCheck を ${CODE_CHECK_KINDS.map((k) => `"${k}"`).join(" か ")} にする（${readme("4.1")}）`);
   }

@@ -146,19 +146,15 @@ await scenario("doctor: 場所の環境変数（DS_SYNC_HOME など）が相対�
   assert.match(cli.stderr, /::warning::DS_SYNC_STATE_DIR=ds-cli-rel-\w+ が相対パスです/);
 });
 
-await scenario("run の前の確認（preflight）: キーチェーンがロックされていれば「無い」ではなく、ロックされていると出す", async () => {
+await scenario("run の前の確認（preflight）: トークンのファイルを読めなければ「無い」ではなく、読めないと出す", async () => {
   const env = { DS_SYNC_CONFIG: configFile(config) };
-  const locked = () => {
-    throw Object.assign(new Error("locked"), { status: 36, stderr: "User interaction is not allowed." });
-  };
-  const notFound = () => {
-    throw Object.assign(new Error("not found"), { status: 44, stderr: "" });
-  };
-  const a = preflight({ syncDir: sync, env, keychain: true, security: locked }).join("\n");
-  assert.match(a, /FIGMA_TOKEN.*を読めません: キーチェーンがロックされていて読めない/);
+  const a = preflight({ syncDir: sync, env: { ...env, DS_SYNC_TOKENS_FILE: tmp("dir-as-file") } }).join("\n");
+  assert.match(a, /FIGMA_TOKEN.*を読めません: トークンのファイル .* を読めない（EISDIR）/);
   assert.ok(!/がありません/.test(a), a);
-  const b = preflight({ syncDir: sync, env, keychain: true, security: notFound }).join("\n");
-  assert.match(b, /FIGMA_TOKEN.*がありません（環境変数にもファイルにもキーチェーンにも無い）/);
+  const b = preflight({ syncDir: sync, env: { ...env, DS_SYNC_TOKENS_FILE: path.join(tmp("none"), "tokens.env") } }).join("\n");
+  assert.match(b, /FIGMA_TOKEN.*がありません（環境変数にもファイルにも無い）/);
+  const c = preflight({ syncDir: sync, env: { ...env, FIGMA_TOKEN: SECRET } }).join("\n");
+  assert.doesNotMatch(c, /FIGMA_TOKEN/, c);
 });
 
 await scenario("doctor: 届かない（プロキシ・許可リスト）・トークンが違う・Notion の ID が片方だけ、を見分ける", async () => {
@@ -200,30 +196,22 @@ await scenario("doctor: 各リポジトリは手元にあればファイルを�
   assert.equal(item(offline, "リポジトリ gone").status, "skip");
 });
 
-await scenario("codeCheck の swift-symbolgraph は設定の誤り：doctor は要対応（swift-source にする直し方）、ほかのコマンドは 2 で止まる。symbolGraph の項目は無視し、doctor が参考に出す", async () => {
-  const old = { ...config, platforms: [...config.platforms, { id: "swift", name: "SwiftUI", repo: "example/swift", figmaConfig: "figma.config.json", codeCheck: "swift-symbolgraph", symbolGraph: "api/X.symbols.json", dir: fixtureDir }] };
-  const env = { DS_SYNC_CONFIG: configFile(old), FIGMA_TOKEN: SECRET };
+await scenario("codeCheck が typescript・swift-source 以外なら設定の誤り：doctor は要対応（直し方つき）、ほかのコマンドは 2 で止まる", async () => {
+  const typo = { ...config, platforms: [...config.platforms, { id: "swift", name: "SwiftUI", repo: "example/swift", figmaConfig: "figma.config.json", codeCheck: "swift", dir: fixtureDir }] };
+  const env = { DS_SYNC_CONFIG: configFile(typo), FIGMA_TOKEN: SECRET };
   const r = await doctor({ syncDir: sync, env, offline: true, git: () => "" });
   assert.equal(item(r, "platforms.json").status, "ng");
-  assert.match(item(r, "platforms.json").detail, /swift の codeCheck "swift-symbolgraph" は使えなくなりました/);
-  assert.match(item(r, "platforms.json").fix, /codeCheck を "swift-source" にする/);
+  assert.match(item(r, "platforms.json").detail, /swift の codeCheck "swift" を読めません。"typescript" か "swift-source" にしてください/);
+  assert.match(item(r, "platforms.json").fix, /codeCheck を "typescript" か "swift-source" にする/);
   assert.ok(r.failed >= 1);
   for (const command of ["run", "check"]) {
     const cli = spawnSync(process.execPath, [path.join(sync, "ds-sync.mjs"), command], { encoding: "utf8", env: { ...process.env, ...env, DS_SYNC_STATE_DIR: tmp("state") } });
     assert.equal(cli.status, 2, `${command}: ${cli.stdout}${cli.stderr}`);
-    assert.match(cli.stderr, /::error::.*"swift-symbolgraph" は使えなくなりました。"swift-source" にしてください/);
+    assert.match(cli.stderr, /::error::.*codeCheck "swift" を読めません。"typescript" か "swift-source" にしてください/);
   }
-  const typo = { ...config, platforms: [{ ...config.platforms[0], codeCheck: "swift" }] };
-  const t = await doctor({ syncDir: sync, env: { DS_SYNC_CONFIG: configFile(typo), FIGMA_TOKEN: SECRET }, offline: true, git: () => "" });
-  assert.match(item(t, "platforms.json").detail, /codeCheck "swift" を読めません。"typescript" か "swift-source"/);
-  // swift-source に直して symbolGraph が残っていても照合はできる（必須の項目はそろう）。doctor は消してよいと出す
-  const left = { ...config, platforms: [...config.platforms, { ...old.platforms[1], codeCheck: "swift-source" }] };
-  const l = await doctor({ syncDir: sync, env: { DS_SYNC_CONFIG: configFile(left), FIGMA_TOKEN: SECRET }, offline: true, git: () => "" });
-  assert.equal(item(l, "platforms.json").status, "ok");
-  assert.equal(item(l, "platforms.json の要らない項目").status, "ng");
-  assert.equal(item(l, "platforms.json の要らない項目").required, false);
-  assert.match(item(l, "platforms.json の要らない項目").detail, /swift: symbolGraph/);
-  assert.equal(l.failed, 0, formatDoctor(l));
+  const fixed = { ...config, platforms: [...config.platforms, { ...typo.platforms[1], codeCheck: "swift-source" }] };
+  const f = await doctor({ syncDir: sync, env: { DS_SYNC_CONFIG: configFile(fixed), FIGMA_TOKEN: SECRET }, offline: true, git: () => "" });
+  assert.equal(item(f, "platforms.json").status, "ok");
 });
 
 await scenario("doctor・run（コマンド）: 続けられないときは理由を出して止まり（run は 2）、トークンの値は出さない", async () => {
@@ -322,7 +310,7 @@ await scenario("run: 初回は全部見て記録し、変化が無ければ止�
     assert.match(text, /Figma のスナップショット: \d{4}-\d\d-\d\dT/);
     assert.doesNotMatch(text, /前回から増えたずれ（0 件）/, "初回は今あるずれを増えたものとして数える");
     assert.match(text, /Notion: 書かなかった（NOTION_TOKEN か、データソースの ID/);
-    assert.deepEqual(fs.readdirSync(stateDir).sort(), ["figma-snapshot.json", "publish-index.json", "report.json", "run-index.json"], "run-summary.json は書かない");
+    assert.deepEqual(fs.readdirSync(stateDir).sort(), ["figma-snapshot.json", "publish-index.json", "report.json", "run-index.json"], "state に書くのはこの 4 つだけ（要約は標準出力）");
     assert.ok(!text.includes(SECRET), "トークンの値が出ている");
     // 2 回目: 何も変わっていない → 照合しない（Figma は公開の一覧の 2 回だけ）。state のファイルは 1 つも書き換えない
     const before = fileState(stateDir);

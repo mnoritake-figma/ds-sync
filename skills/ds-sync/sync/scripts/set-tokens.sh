@@ -1,25 +1,19 @@
 #!/bin/bash
-# ds-sync のトークンを保存する。保存先は 2 通り：
-#   ファイル（既定）   ~/.config/ds-sync/tokens.env（環境変数 DS_SYNC_TOKENS_FILE で変えられる）。権限 600、フォルダ 700
-#   キーチェーン       macOS のログインキーチェーン（サービス名 ds-sync、アカウント名＝環境変数の名前）
+# ds-sync のトークンを、ファイル ~/.config/ds-sync/tokens.env（環境変数 DS_SYNC_TOKENS_FILE で変えられる）に
+# 保存する。権限はファイル 600、フォルダ 700。
 # 自分のターミナルで実行する（エージェントには実行させない。値をエージェントに渡さないため）。
 #
-#   bash <スキルのフォルダ>/sync/scripts/set-tokens.sh                          ファイルに保存する（項目ごとに値を聞く）
-#   bash <スキルのフォルダ>/sync/scripts/set-tokens.sh --store keychain         キーチェーンに保存する（macOS）
-#   bash <スキルのフォルダ>/sync/scripts/set-tokens.sh --status                 ファイルとキーチェーンに、各トークンがあるかだけを出す
-#   bash <スキルのフォルダ>/sync/scripts/set-tokens.sh --delete <名前>          ファイルから 1 つ消す（--store keychain ならキーチェーンから）
+#   bash <スキルのフォルダ>/sync/scripts/set-tokens.sh                    保存する（項目ごとに値を聞く）
+#   bash <スキルのフォルダ>/sync/scripts/set-tokens.sh --status           各トークンがファイルにあるかだけを出す
+#   bash <スキルのフォルダ>/sync/scripts/set-tokens.sh --delete <名前>    ファイルから 1 つ消す
 # 保存と --delete は端末が無いと止まる（エージェントのシェルからは保存も削除もできない）。--status は端末が無くても動く。
 #
-# ファイルのとき：値は read -s（画面に出さない）で受け取り、すぐに printf（bash の組み込み）でファイルに書いて
-# 変数から消す。値はコマンドラインの引数（ps で見えるもの）にも、外部のコマンドの引数にも、シェルの履歴・ログにも
-# 載らない。同じ名前の行は置き換える（一時ファイル（600）に書いてから mv。ほかの行は残す）。空の入力なら飛ばす。
-# キーチェーンのとき：値の入力は security 自身に任せる（add-generic-password の -w を最後に付けると、security が
-# 画面に出さずに入力を求める。man security の推奨のやり方）。値はこのスクリプトの変数にも残らない。
-# ds-sync は「環境変数 → ファイル → キーチェーン」の順に読む（sync/lib/tokens.mjs）。
-# DS_SYNC_KEYCHAIN=0 ならキーチェーンを見ない（ds-sync と同じ）。
+# 値は read -s（画面に出さない）で受け取り、すぐに printf（bash の組み込み）でファイルに書いて変数から消す。
+# 値はコマンドラインの引数（ps で見えるもの）にも、外部のコマンドの引数にも、シェルの履歴・ログにも載らない。
+# 同じ名前の行は置き換える（一時ファイル（600）に書いてから mv。ほかの行は残す）。空の入力なら飛ばす。
+# ds-sync は「環境変数 → ファイル」の順に読む（sync/lib/tokens.mjs）。
 set -euo pipefail
 
-SERVICE="ds-sync"
 NAMES=(FIGMA_TOKEN NOTION_TOKEN CHECKOUT_TOKEN DS_SYNC_GITHUB_TOKEN)
 DEFAULT_FILE="~/.config/ds-sync/tokens.env"
 
@@ -34,7 +28,7 @@ describe() {
       echo "    作る場所：https://www.notion.so/profile/integrations で内部インテグレーションを作り、そのシークレットをコピーする"
       echo "    権限：コンテンツを読む・更新する・挿入する。データベースを置く親ページの「接続」にこのインテグレーションを足す" ;;
     CHECKOUT_TOKEN)
-      echo "任意（private のリポジトリで、この Mac の git の認証を使わないとき）。各リポジトリを読む GitHub のトークン"
+      echo "任意（private のリポジトリで、実行環境の git の認証を使わないとき）。各リポジトリを読む GitHub のトークン"
       echo "    作る場所：GitHub の組織のマシンユーザーの fine-grained token、GitHub App など（個人に紐づかないもの）"
       echo "    権限：対象のリポジトリの Contents: Read" ;;
     DS_SYNC_GITHUB_TOKEN)
@@ -44,23 +38,20 @@ describe() {
   esac
 }
 
-USAGE="使い方: bash $0 [--store file|keychain] [--status | --delete <名前>]"
+USAGE="使い方: bash $0 [--status | --delete <名前>]"
 die() { echo "$*" >&2; exit 2; }
 known() { local n; for n in "${NAMES[@]}"; do [ "$n" = "$1" ] && return 0; done; return 1; }
 
 # ---- arguments
-store="file"; action="save"; target=""
+action="save"; target=""
 while [ $# -gt 0 ]; do
   case "$1" in
-    --store) [ $# -ge 2 ] || die "$USAGE"; store="$2"; shift 2 ;;
-    --store=*) store="${1#--store=}"; shift ;;
     --status) action="status"; shift ;;
     --delete) [ $# -ge 2 ] || die "消す名前を指定してください: ${NAMES[*]}"; action="delete"; target="$2"; shift 2 ;;
     -h|--help) echo "$USAGE"; exit 0 ;;
     *) die "$USAGE" ;;
   esac
 done
-case "$store" in file|keychain) ;; *) die "--store は file か keychain です。$USAGE" ;; esac
 
 # ---- the file: the path as given (for messages) and resolved (~ expanded, relative to here)
 FILE_SPEC="${DS_SYNC_TOKENS_FILE:-$DEFAULT_FILE}"
@@ -86,34 +77,17 @@ in_file() {
 # Every line except the ones for NAME, into a new file (used for replace and delete).
 without() { grep -Ev "^[[:space:]]*$1[[:space:]]*=" "$FILE" || [ $? -eq 1 ]; }
 
-# ---- the keychain
-keychain_off_reason() {
-  [ "${DS_SYNC_KEYCHAIN:-}" = "0" ] && { echo "DS_SYNC_KEYCHAIN=0 なので見ない"; return 0; }
-  [ "$(uname -s)" = "Darwin" ] || [ "${DS_SYNC_KEYCHAIN:-}" = "1" ] || { echo "macOS ではないので使えない"; return 0; }
-  command -v security >/dev/null 2>&1 || { echo "security コマンドが無い"; return 0; }
-  return 1
-}
-# Presence only: without -w, security prints the item's attributes, never the password (and they go to /dev/null).
-in_keychain() { security find-generic-password -s "$SERVICE" -a "$1" >/dev/null 2>&1; }
-
 # The agent's shell has no terminal: saving and deleting are for a person in their own terminal only
 # (--status, which shows presence only, works anywhere).
 need_terminal() {
   if [ ! -t 0 ] || [ ! -t 1 ]; then
-    die "このスクリプトは、自分のターミナル（Terminal.app など）で実行してください。エージェントには実行させず、トークンの値もエージェントに渡さないでください。"
-  fi
-}
-
-need_keychain() {
-  local why
-  if why="$(keychain_off_reason)"; then
-    die "キーチェーンは使えません（$why）。ファイルに保存するなら --store を付けずに実行してください。"
+    die "このスクリプトは、自分のターミナル（端末）で実行してください。エージェントには実行させず、トークンの値もエージェントに渡さないでください。"
   fi
 }
 
 # ---- --status
 if [ "$action" = "status" ]; then
-  echo "ds-sync のトークン。値は表示しません（ds-sync は 環境変数 → ファイル → キーチェーン の順に読む）。"
+  echo "ds-sync のトークン。値は表示しません（ds-sync は 環境変数 → ファイル の順に読む）。"
   echo
   if [ -f "$FILE" ]; then
     note="権限 $(mode_of "$FILE")"
@@ -127,32 +101,12 @@ if [ "$action" = "status" ]; then
   for n in "${NAMES[@]}"; do
     if in_file "$n"; then echo "  $n: 保存あり"; else echo "  $n: 無し"; fi
   done
-  echo
-  if why="$(keychain_off_reason)"; then
-    echo "キーチェーン（$why）"
-  else
-    echo "キーチェーン（サービス名 $SERVICE）"
-    for n in "${NAMES[@]}"; do
-      if in_keychain "$n"; then echo "  $n: 保存あり"; else echo "  $n: 無し"; fi
-    done
-  fi
   exit 0
 fi
 
 # ---- --delete
 if [ "$action" = "delete" ]; then
   known "$target" || die "消す名前を指定してください: ${NAMES[*]}"
-  if [ "$store" = "keychain" ]; then
-    need_keychain
-    need_terminal
-    if in_keychain "$target"; then
-      security delete-generic-password -s "$SERVICE" -a "$target" >/dev/null 2>&1
-      echo "$target をキーチェーンから消しました。"
-    else
-      echo "$target はキーチェーンに保存されていません。"
-    fi
-    exit 0
-  fi
   need_terminal
   if ! in_file "$target" && ! grep -Eq "^[[:space:]]*$target[[:space:]]*=" "$FILE" 2>/dev/null; then
     echo "$target はファイル（$FILE_SPEC）に保存されていません。"
@@ -172,44 +126,6 @@ fi
 
 # ---- save. Interactive only: the agent's shell has no terminal, so it cannot run this part (that is intended).
 need_terminal
-
-if [ "$store" = "keychain" ]; then
-  need_keychain
-  cat <<'EOF'
-ds-sync のトークンを、この Mac のキーチェーン（ログインキーチェーン）に保存します。
-- 項目ごとに「保存しますか」と聞きます。y で保存（上書き）、Enter で飛ばします（今の値はそのまま）。
-- y のあと、security が値の入力を求めます。トークンを貼り付けて Enter（画面には出ません。確認のため 2 回聞かれることがあります）。
-- トークンをチャット（エージェント）に貼らないでください。貼ってしまったら、そのトークンは無効にして作り直してください。
-
-EOF
-  changed=0
-  for n in "${NAMES[@]}"; do
-    if in_keychain "$n"; then now="保存あり"; else now="無し"; fi
-    echo "■ $n（今：$now）"
-    describe "$n"
-    read -r -p "  保存しますか？ [y/N] " answer
-    case "$answer" in
-      y|Y|yes|YES)
-        # -w is the last option: security asks for the value itself, without echo (it is never in argv).
-        if security add-generic-password -U -s "$SERVICE" -a "$n" -l "ds-sync $n" -w; then
-          if in_keychain "$n"; then echo "  → 保存しました（値は表示しません）。"; changed=1; else echo "  → 保存を確かめられませんでした。もう一度実行してください。"; fi
-        else
-          echo "  → 保存しませんでした（security が失敗した）。"
-        fi ;;
-      *) echo "  → 飛ばしました。" ;;
-    esac
-    echo
-  done
-  if [ "$changed" = 1 ]; then
-    echo "保存しました（値は表示しません）。エージェントには値を伝えないでください。"
-  else
-    echo "何も保存していません。"
-  fi
-  echo "確かめるには：bash $0 --status、または node $(cd "$(dirname "$0")/.." && pwd)/ds-sync.mjs doctor（有無だけを出す）"
-  exit 0
-fi
-
-# ---- save to the file
 umask 077
 if [ -e "$FILE" ]; then
   [ -f "$FILE" ] || die "$FILE_SPEC がファイルではありません。"
@@ -225,7 +141,7 @@ cat <<EOF
 ds-sync のトークンを、ファイル $FILE_SPEC に保存します（権限 600。フォルダ $DIR_SPEC は 700）。
 - 項目ごとに値を聞きます。トークンを貼り付けて Enter（画面には出ません）。何も入れずに Enter なら飛ばします（今の値はそのまま）。
 - トークンをチャット（エージェント）に貼らないでください。貼ってしまったら、そのトークンは無効にして作り直してください。
-- このファイルは平文です。作業フォルダの外に置き、Mac なら FileVault（ディスクの暗号化）を使ってください。
+- このファイルは平文です。作業フォルダの外に置き、ディスクの暗号化を使ってください。
 
 EOF
 

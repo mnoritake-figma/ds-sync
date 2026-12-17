@@ -9,9 +9,7 @@ import path from "node:path";
 export const testHome = fs.mkdtempSync(path.join(os.tmpdir(), "ds-home-"));
 process.env.HOME = testHome;
 process.env.DS_SYNC_HOME = path.join(testHome, "ds-sync");
-// The real keychain is never read (tests that need one pass a fake `security`), and the token file is
-// one in the temporary folder that does not exist (tests that need one write their own).
-process.env.DS_SYNC_KEYCHAIN = "0";
+// The token file is one in the temporary folder that does not exist (tests that need one write their own).
 process.env.DS_SYNC_TOKENS_FILE = path.join(testHome, ".config", "ds-sync", "tokens.env");
 for (const k of ["DS_SYNC_CONFIG", "DS_SYNC_STATE_DIR", "DS_SYNC_BASELINE_REF", "DS_SYNC_BASELINE_REPO", "DS_SYNC_BASELINE_PATH", "FIGMA_TOKEN", "NOTION_TOKEN", "NOTION_DATA_SOURCE_ID", "CHECKOUT_TOKEN", "GITHUB_TOKEN", "DS_SYNC_GITHUB_TOKEN", "DS_SYNC_LOCK_MAX_HOURS"]) delete process.env[k];
 // git without the user's global settings needs an identity for the commits some tests make.

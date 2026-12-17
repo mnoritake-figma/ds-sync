@@ -3,7 +3,7 @@
 // of the repositories listed in platforms.json. See README.md.
 //   node <skill folder>/sync/ds-sync.mjs <doctor|run|poll|snapshot|check|pr-check|parse-check|notion|issues|notion-setup> [options]
 // The settings and the state are in the work folder (DS_SYNC_HOME, default ~/ds-sync; lib/config.mjs).
-// Tokens: the environment, else the token file, else the macOS keychain (scripts/set-tokens.sh; lib/tokens.mjs).
+// Tokens: the environment, else the token file (scripts/set-tokens.sh; lib/tokens.mjs).
 // This file only parses the command, checks what a command cannot go without, and loads the
 // command: the checker itself (lib/commands.mjs) needs the npm dependencies, doctor does not.
 import path from "node:path";
@@ -32,8 +32,8 @@ async function main() {
   // A relative DS_SYNC_HOME (…) is read from the current directory: doctor makes it 要対応, the others warn.
   const relative = relativeLocations(process.env);
   if (relative.length) console.error(`::warning::${relativeLocationsMessage(relative)}`);
-  // Every command reads the tokens from the environment; fill in the ones saved in the token file or
-  // the keychain (a token file that others can read is warned about, not refused).
+  // Every command reads the tokens from the environment; fill in the ones saved in the token file
+  // (a token file that others can read is warned about, not refused).
   applyTokens(process.env);
   // What a command cannot go without: settings, dependencies (and for run, the Figma token).
   const problems = command === "run" ? preflight({ syncDir: here }) : [];

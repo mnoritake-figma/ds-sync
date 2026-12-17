@@ -1,31 +1,26 @@
 // Where ds-sync reads its tokens, in this order (the first that has a value wins):
 //   1. the environment variable
 //   2. the token file (default ~/.config/ds-sync/tokens.env, or DS_SYNC_TOKENS_FILE), where
-//      scripts/set-tokens.sh saves them by default: `NAME=value` lines, outside the work folder
-//   3. (macOS only) the login keychain, where `set-tokens.sh --store keychain` saves them
-//      (service "ds-sync", account = the variable's name)
-// This is the only place that reads a token from the file or the keychain. Values are never printed:
-// callers get the value to use and where it came from ("env" | "file" | "keychain").
+//      scripts/set-tokens.sh saves them: `NAME=value` lines, outside the work folder
+// This is the only place that reads a token from the file. Values are never printed: callers get the
+// value to use and where it came from ("env" | "file").
 //   DS_SYNC_TOKENS_FILE  the token file (`~` is expanded)
-//   DS_SYNC_KEYCHAIN=0   do not look in the keychain (CI, tests); =1 look even when not on macOS (tests)
-import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { expandHome, homeDir, syncDir } from "./config.mjs";
 
-export const SERVICE = "ds-sync";
 export const DEFAULT_TOKENS_FILE = "~/.config/ds-sync/tokens.env";
 
 /** The tokens set-tokens.sh knows (the same text as README 9.2). */
 export const TOKENS = {
   FIGMA_TOKEN: { required: true, what: "Figma の REST API 用のプランアクセストークン（file_content:read・library_content:read）" },
   NOTION_TOKEN: { required: false, what: "Notion のインテグレーションのトークン（Notion に書くとき）" },
-  CHECKOUT_TOKEN: { required: false, what: "private のリポジトリを読むトークン（Contents: Read。Mac の git の認証を使うなら不要）" },
+  CHECKOUT_TOKEN: { required: false, what: "private のリポジトリを読むトークン（Contents: Read。実行環境の git の認証を使うなら不要）" },
   DS_SYNC_GITHUB_TOKEN: { required: false, what: "各リポジトリに Issue を起票するトークン（Issues: Read and write。Issue を使うとき）" },
 };
 
 /** How each source is shown (doctor). */
-export const SOURCE_LABEL = { env: "環境変数", file: "ファイル", keychain: "キーチェーン" };
+export const SOURCE_LABEL = { env: "環境変数", file: "ファイル" };
 
 /** The token file, as given (for messages: "~/.config/ds-sync/tokens.env" stays readable) and resolved. */
 export const tokensFileSpec = (env = process.env) => env.DS_SYNC_TOKENS_FILE || DEFAULT_TOKENS_FILE;
@@ -33,16 +28,10 @@ export const tokensFilePath = (env = process.env) => path.resolve(expandHome(tok
 
 /** How a person saves the tokens: in their own terminal, never through the agent. */
 export const setTokensHint = () =>
-  `自分のターミナルで bash ${path.join(syncDir, "scripts", "set-tokens.sh")} を実行して保存する（既定はファイル ${DEFAULT_TOKENS_FILE} に保存。キーチェーンなら --store keychain。値はエージェントに渡さない。環境変数に入れてもよい）`;
+  `自分のターミナルで bash ${path.join(syncDir, "scripts", "set-tokens.sh")} を実行して保存する（既定はファイル ${DEFAULT_TOKENS_FILE} に保存する。値はエージェントに渡さない。環境変数に入れてもよい）`;
 
-// An `env` passed without DS_SYNC_KEYCHAIN follows the process's (so DS_SYNC_KEYCHAIN=0 holds for every caller).
-export const useKeychain = (env) => {
-  const v = env.DS_SYNC_KEYCHAIN ?? process.env.DS_SYNC_KEYCHAIN;
-  return v === "0" ? false : v === "1" || process.platform === "darwin";
-};
-
-/** Where a missing token was looked for (for "無い（…にも無い）"). */
-export const lookedIn = (env = process.env, keychain = useKeychain(env)) => (keychain ? "環境変数にもファイルにもキーチェーンにも" : "環境変数にもファイルにも");
+/** Where a missing token was looked for (for "無い（…無い）"). */
+export const LOOKED_IN = "環境変数にもファイルにも";
 
 /**
  * The token file's text → { NAME: value }. `NAME=value` lines; lines starting with `#` and empty
@@ -133,45 +122,29 @@ function readTokensFile(env) {
   }
 }
 
-/** `security` itself; tests pass a function instead. Returns stdout, throws with `status` on failure. */
-const realSecurity = (args) => execFileSync("security", args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
-
 /**
- * One token: { value, source: "env" | "file" | "keychain" | null, problem? }.
- * `problem` is set when the file or the keychain could not be read (permissions, locked, no `security`),
- * not when the token is simply missing (no line, or keychain exit status 44).
- * `file: false` skips the file (tests of the keychain alone).
+ * One token: { value, source: "env" | "file" | null, problem? }.
+ * `problem` is set when the token file could not be read (permissions, not a file), not when the
+ * token is simply missing (no file, or no line with a value).
  */
-export function readToken(name, { env = process.env, file = true, keychain = useKeychain(env), security = realSecurity } = {}) {
+export function readToken(name, { env = process.env } = {}) {
   if (env[name]) return { value: env[name], source: "env" };
-  let problem;
-  if (file) {
-    const f = readTokensFile(env);
-    if (f.values[name]) return { value: f.values[name], source: "file" };
-    problem = f.problem;
-  }
-  if (!keychain) return { value: null, source: null, ...(problem ? { problem } : {}) };
-  try {
-    const value = security(["find-generic-password", "-s", SERVICE, "-a", name, "-w"]).replace(/\r?\n$/, "");
-    return value ? { value, source: "keychain" } : { value: null, source: null, ...(problem ? { problem } : {}) };
-  } catch (e) {
-    if (e.status === 44) return { value: null, source: null, ...(problem ? { problem } : {}) }; // errSecItemNotFound
-    const locked = /interaction is not allowed|locked/i.test(String(e.stderr ?? "")) || e.status === 36 || e.status === 51;
-    return { value: null, source: null, problem: problem ?? (locked ? "キーチェーンがロックされていて読めない（Mac にログインしてキーチェーンを開く）" : `キーチェーンを読めない（security の終了コード ${e.status ?? e.code ?? "?"}）`) };
-  }
+  const f = readTokensFile(env);
+  if (f.values[name]) return { value: f.values[name], source: "file" };
+  return { value: null, source: null, ...(f.problem ? { problem: f.problem } : {}) };
 }
 
 /**
- * Fill the tokens that are not in `env` from the file and the keychain (so every command reads them
+ * Fill the tokens that are not in `env` from the token file (so every command reads them
  * the same way, from the environment). Returns { name: source } for each token, without values.
  * When the token file is not safe to keep (readable by others, …), `warn` is told (it does not stop).
  */
-export function applyTokens(env = process.env, { warn = (m) => console.error(`::warning::${m}`), ...options } = {}) {
+export function applyTokens(env = process.env, { warn = (m) => console.error(`::warning::${m}`) } = {}) {
   const check = checkTokensFile(env);
   if (check.problems.length) warn(`トークンのファイルを直してください: ${check.problems.join("、")}（直し方: ${check.fixes.join("、")}）。値は表示しません。`);
   const sources = {};
   for (const name of Object.keys(TOKENS)) {
-    const t = readToken(name, { env, ...options });
+    const t = readToken(name, { env });
     if (t.value && !env[name]) env[name] = t.value;
     sources[name] = t.source;
   }

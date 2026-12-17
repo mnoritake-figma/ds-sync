@@ -1,6 +1,6 @@
 // Code reader for SwiftUI that reads the Swift source directly with tree-sitter-swift (the parser
-// that already reads the templates' output), without building anything: no macOS and no Swift
-// toolchain. It returns the shape every reader returns (lib/code/index.mjs).
+// that already reads the templates' output), without building anything: no Swift toolchain
+// is needed. It returns the shape every reader returns (lib/code/index.mjs).
 //
 // What it reads for the component type (`component=`), in the template's `source=` file or, when
 // it is not there, in the files of the same module that mention it (a plain text search first,

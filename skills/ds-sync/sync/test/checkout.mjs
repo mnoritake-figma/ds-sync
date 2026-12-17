@@ -128,10 +128,10 @@ function withoutGitConfig(env) {
   for (const k of Object.keys(env)) if (/^GIT_TRACE|^GIT_CONFIG_(COUNT|KEY_|VALUE_)/.test(k)) delete env[k];
   return env;
 }
-/** The environment of a child process: no real HOME, keychain, token file or git settings of the user. */
+/** The environment of a child process: no real HOME, token file or git settings of the user. */
 function childEnv(extra = {}) {
   const home = tmp("home");
-  const env = { ...process.env, HOME: home, DS_SYNC_HOME: path.join(home, "ds-sync"), DS_SYNC_KEYCHAIN: "0", DS_SYNC_TOKENS_FILE: path.join(home, "no-tokens.env"), GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: path.join(home, "no-gitconfig"), ...extra };
+  const env = { ...process.env, HOME: home, DS_SYNC_HOME: path.join(home, "ds-sync"), DS_SYNC_TOKENS_FILE: path.join(home, "no-tokens.env"), GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: path.join(home, "no-gitconfig"), ...extra };
   return withoutGitConfig(env);
 }
 
@@ -264,7 +264,7 @@ await (async () => {
   const name = "run は同じ作業フォルダで同時に動かない（ロックは $DS_SYNC_HOME/.run.lock、pid と開始時刻）：動いている run があれば 2、古いロック（プロセスが無い・開始から時間が経ちすぎた）は引き継ぎ、終わったら消す";
   try {
     const home = tmp("lock-home"); // never the real HOME's work folder
-    const env = { DS_SYNC_KEYCHAIN: "0", DS_SYNC_HOME: home, HOME: home };
+    const env = { DS_SYNC_HOME: home, HOME: home };
     const lock = path.join(home, ".run.lock");
     const errors = [];
     const realError = console.error;
