@@ -272,7 +272,15 @@ function figmaFake(state) {
   return async (url) => {
     state.calls++;
     const u = new URL(url);
-    if (u.pathname.endsWith("/component_sets")) return json({ meta: { component_sets: [{ node_id: "1:1", key: "k", name: "Inline Enum", updated_at: state.updated, containing_frame: { pageName: "Components" } }] } });
+    if (u.pathname.endsWith("/component_sets"))
+      return json({
+        meta: {
+          component_sets: [
+            { node_id: "1:1", key: "k", name: "Inline Enum", updated_at: state.updated, containing_frame: { pageName: "Components" } },
+            ...(state.alsoPublished ?? []).map((id) => ({ node_id: id, key: `k-${id}`, name: id, updated_at: state.updated, containing_frame: { pageName: "Components" } })),
+          ],
+        },
+      });
     if (u.pathname.endsWith("/components")) return json({ meta: { components: [] } });
     const ids = u.searchParams.get("ids").split(",");
     const all = nodes();
@@ -498,6 +506,74 @@ await scenario("pr-check の基準の場所：作業フォルダにシンボリ�
   fs.symlinkSync(real, link);
   assert.equal(baselinePath({ repo: real, stateDir: path.join(link, "work", "state") }), "work/state");
   assert.equal(baselinePath({ repo: link, stateDir: path.join(real, "work", "state") }), "work/state");
+});
+
+await scenario("doctor: figmaConfig を書いていなくても要対応にしない（照合は figma.config.json を読む）。id・repo の形が違えば例外で落ちずに要対応、run は 2", async () => {
+  const noConfig = { ...config, platforms: [{ ...config.platforms[0], figmaConfig: undefined }] };
+  const r = await doctor({ syncDir: sync, env: { DS_SYNC_CONFIG: configFile(noConfig), FIGMA_TOKEN: SECRET }, offline: true, git: () => "" });
+  assert.equal(item(r, "platforms.json").status, "ok", item(r, "platforms.json").detail);
+  assert.equal(item(r, "リポジトリ fixture").status, "ok", "既定の figma.config.json を確かめる");
+  const bad = { ...config, platforms: [...config.platforms, { id: "bad id", name: "Bad", repo: "example/bad", codeCheck: "typescript" }] };
+  const env = { DS_SYNC_CONFIG: configFile(bad), FIGMA_TOKEN: SECRET };
+  const b = await doctor({ syncDir: sync, env, offline: true, git: () => "" });
+  assert.ok(items(b, "platforms.json").some((i) => i.status === "ng" && /repo か id の形が違う: bad id/.test(i.detail)));
+  assert.ok(b.failed >= 1);
+  const stateDir = tmp("bad-id-state");
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = figmaFake({ sizes: ["Small", "Medium", "Large"], updated: "2026-01-01", calls: 0 });
+  try {
+    const [code, text] = await withEnv({ FIGMA_TOKEN: SECRET, DS_SYNC_CONFIG: env.DS_SYNC_CONFIG }, () =>
+      capture(() => runCommand({ config: bad, args: [], env: process.env, git: () => "c1\n", stateDir }).catch((e) => e)),
+    );
+    assert.equal(code?.exitCode, 2, `run が 2 で止まる（設定の誤り）: ${text}`);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});
+
+await scenario("check: 許容リストのファイルが platforms.json の場所に無ければ、空として照合したことを標準出力に出す（report は変えない）", async () => {
+  const missing = { ...config, platforms: [{ ...config.platforms[0], allowlist: "no-such-allow.json" }] };
+  const stateDir = tmp("noallow-state");
+  const snapshotFile = path.join(stateDir, "figma-snapshot.json");
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = figmaFake({ sizes: ["Small", "Medium", "Large"], updated: "2026-01-01", calls: 0 });
+  try {
+    const [, text] = await withEnv({ FIGMA_TOKEN: SECRET, NOTION_TOKEN: undefined, NOTION_DATA_SOURCE_ID: undefined }, () => capture(() => runCommand({ config: missing, args: [], env: process.env, git: () => "c1\n", stateDir })));
+    assert.match(text, /::warning::Fixture: 許容リスト no-such-allow\.json が .* に無いので、空として照合した/);
+    assert.ok(fs.existsSync(snapshotFile));
+    const [, ok] = await withEnv({ FIGMA_TOKEN: SECRET, NOTION_TOKEN: undefined, NOTION_DATA_SOURCE_ID: undefined }, () => capture(() => runCommand({ config, args: ["--full"], env: process.env, git: () => "c1\n", stateDir })));
+    assert.doesNotMatch(ok, /空として照合した/, "ファイルがあれば出さない");
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});
+
+await scenario("snapshot: 未公開だった部品を公開しただけ（property は同じ）でも、ファイルの published を書き直す（check の report の unpublished が残らない）", async () => {
+  const stateDir = tmp("publish-only-state");
+  const figma = { sizes: ["Small", "Medium", "Large"], updated: "2026-01-01", calls: 0 };
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = figmaFake(figma);
+  const go = (args = []) => withEnv({ FIGMA_TOKEN: SECRET, NOTION_TOKEN: undefined, NOTION_DATA_SOURCE_ID: undefined }, () => capture(() => runCommand({ config, args, env: process.env, git: () => "c1\n", stateDir })));
+  const read = (f) => JSON.parse(fs.readFileSync(path.join(stateDir, f), "utf8"));
+  try {
+    await go();
+    assert.equal(read("figma-snapshot.json").components["1:2"].published, false);
+    assert.equal(read("report.json").platforms.fixture.results["1:2"].unpublished, true);
+    figma.alsoPublished = ["1:2"];
+    const [, text] = await go();
+    assert.match(text, /公開に変化があった部品: 1:2/);
+    assert.equal(read("figma-snapshot.json").components["1:2"].published, true);
+    assert.equal(read("report.json").platforms.fixture.results["1:2"].unpublished, undefined);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});
+
+await scenario("DS_SYNC_STATE_LIMIT：0・負の数・数でない値は既定の 256（正の値はそのまま）", async () => {
+  for (const [value, want] of [["", 256], ["0", 256], ["-5", 256], ["abc", 256], ["16", 16], ["0.5", 0.5]]) {
+    const r = spawnSync(process.execPath, ["--input-type=module", "-e", `const { STATE_LIMIT } = await import(${JSON.stringify(path.join(sync, "lib", "run", "states.mjs"))}); console.log(STATE_LIMIT);`], { encoding: "utf8", env: { ...process.env, DS_SYNC_STATE_LIMIT: value } });
+    assert.equal(Number(r.stdout.trim()), want, `${JSON.stringify(value)}: ${r.stderr}`);
+  }
 });
 
 console.log(results.join("\n"));

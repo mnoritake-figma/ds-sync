@@ -107,7 +107,6 @@ export async function doctor({ syncDir, args = [], env = process.env, offline = 
     config = loadConfig(env);
     const missing = [];
     for (const p of config.platforms) {
-      if (!p.figmaConfig) missing.push(`${p.id}: figmaConfig`);
       if (p.codeCheck === "swift-source" && p.minimumAccessLevel && !["private", "fileprivate", "internal", "package", "public", "open"].includes(p.minimumAccessLevel)) missing.push(`${p.id}: minimumAccessLevel（Swift のアクセスレベル）`);
     }
     if (missing.length) add("ng", "platforms.json", `足りない項目: ${missing.join("、")}`, { fix: `${readme("4.1")} を見て書き足す` });
@@ -131,7 +130,12 @@ export async function doctor({ syncDir, args = [], env = process.env, offline = 
       dirs = {};
     }
     const given = new Set(args.flatMap((a, i) => (a === "--repo" ? [String(args[i + 1]).split("=")[0]] : [])));
-    const remote = new Set(fetchable(config).map((p) => p.id));
+    let remote = new Set();
+    try {
+      remote = new Set(fetchable(config).map((p) => p.id));
+    } catch (e) {
+      add("ng", "platforms.json", e.message, { fix: `id は英数字・_・.・-、repo は owner/name の形にする（${readme("4.1")}）` });
+    }
     for (const p of config.platforms) {
       const name = `リポジトリ ${p.id}（${p.repo}）`;
       const dir = dirs[p.id];
@@ -142,7 +146,7 @@ export async function doctor({ syncDir, args = [], env = process.env, offline = 
         if (missing.length) add("ng", name, `${dir} に ${missing.join("・")} が無い`, { fix: `figma.config.json を置く（${readme("10.4")}）` });
         else add("ok", name, `手元: ${dir}`);
         if (p.allowlist && !fs.existsSync(path.join(dir, p.allowlist)))
-          add("ng", `許容リスト ${p.id}`, `${p.allowlist} が無い（空として照合する）`, { fix: `スキルの ${path.join(templatesDir, "allowlist.json")} をその場所にコピーする`, required: false });
+          add("ng", `許容リスト ${p.id}`, `${p.allowlist} が無い（空として照合する。許容したはずの差分も要対応に出る）`, { fix: `スキルの ${path.join(templatesDir, "allowlist.json")} をその場所にコピーする`, required: false });
         if (p.codeCheck === "typescript" && fs.existsSync(path.join(dir, "package.json")) && !fs.existsSync(path.join(dir, "node_modules")))
           add("ng", `依存 ${p.id}`, "node_modules が無い（コード側の型を読めず、参考の code_unresolved になる）", { fix: `${dir} で npm ci --ignore-scripts（run が取ってくるリポジトリには自動で入る）`, required: false });
       } else if (given.has(p.id) || !remote.has(p.id)) {

@@ -2,9 +2,10 @@
 // that already reads the templates' output), without building anything: no Swift toolchain
 // is needed. It returns the shape every reader returns (lib/code/index.mjs).
 //
-// What it reads for the component type (`component=`), in the template's `source=` file or, when
-// it is not there, in the files of the same module that mention it (a plain text search first,
-// then only those files are parsed; every parsed file is kept for the rest of the check):
+// What it reads for the component type (`component=`), in the template's `source=` file and in
+// the files of the same module that name it after struct / class / enum / actor / protocol /
+// extension / typealias (a plain text search first, then only those files are parsed; every
+// parsed file is kept for the rest of the check):
 //   - every init of the type at the minimum access level (`platform.minimumAccessLevel`, default
 //     "public": the API other modules see), inits in
 //     extensions of the type in any file of the module included; per parameter the argument label

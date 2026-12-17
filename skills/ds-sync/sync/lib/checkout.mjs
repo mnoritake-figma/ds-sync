@@ -114,7 +114,7 @@ export function fetchable(config, { onlyKind } = {}) {
   return config.platforms.filter((p) => {
     if (!p.repo || hasDir(p)) return false; // dir を書いたものは手元にある
     if (onlyKind && p.codeCheck !== onlyKind) return false;
-    if (!/^[\w.-]+\/[\w.-]+$/.test(p.repo) || !/^[\w.-]+$/.test(p.id)) throw new Error(`platforms.json の repo か id の形が違う: ${p.id} ${p.repo}`);
+    if (!/^[\w.-]+\/[\w.-]+$/.test(p.repo) || !/^[\w.-]+$/.test(p.id)) throw Object.assign(new Error(`platforms.json の repo か id の形が違う: ${p.id} ${p.repo}`), { exitCode: 2 });
     return true;
   });
 }

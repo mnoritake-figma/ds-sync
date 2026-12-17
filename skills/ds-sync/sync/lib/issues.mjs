@@ -22,6 +22,14 @@ async function gh(method, path, body) {
 
 const marker = (platform, id) => `<!-- ds-sync:${platform}:${id} -->`;
 
+/**
+ * Rewrite an open Issue only when what it says changed: by the fingerprint when the row has one,
+ * otherwise (orphan rows) by the text itself, so the same Issue is not rewritten on every run.
+ */
+const normalizeBody = (text) => String(text ?? "").replace(/\r\n/g, "\n").trim();
+const needsRewrite = (current, result, next) =>
+  result.fingerprint ? !String(current ?? "").includes(`ds-sync-fingerprint:${result.fingerprint}`) : normalizeBody(current) !== normalizeBody(next);
+
 function body({ config, platform, id, result }) {
   if (result.allowlistKey !== undefined) {
     // A row for an allowlist key that names no component (check.mjs)
@@ -92,7 +100,7 @@ export async function syncIssues({ config, report, only }) {
           labels: [LABEL],
         });
         opened++;
-      } else if (drifting && existing && !existing.body.includes(`ds-sync-fingerprint:${result.fingerprint}`)) {
+      } else if (drifting && existing && needsRewrite(existing.body, result, body({ config, platform, id, result }))) {
         await gh("PATCH", `/repos/${platform.repo}/issues/${existing.number}`, { body: body({ config, platform, id, result }) });
         edited++;
       } else if (!drifting && existing) {

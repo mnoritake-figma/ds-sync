@@ -90,7 +90,11 @@ export async function snapshotCommand() {
     ...diff.structure.map((id) => `- 入れ子のレイヤーの変更: ${name(id)} (${id})`),
   ];
   summary(lines.join("\n"));
-  if (changed || upgraded || !previous) writeJson(snapshotPath, next);
+  // Publishing a component that was not published (or a new key) is not a change to report, but
+  // the file must say so: check reads the file (report's `unpublished`).
+  const published = (snap) => JSON.stringify(Object.entries(snap?.components ?? {}).map(([id, c]) => [id, c.published ?? null, c.key ?? null]).sort());
+  const publishedChanged = !!previous && next.source === "rest" && previous.source === "rest" && published(previous) !== published(next);
+  if (changed || upgraded || !previous || publishedChanged) writeJson(snapshotPath, next);
   output("changed", changed > 0 || !previous);
   return { snapshot: next, diff };
 }
@@ -142,6 +146,12 @@ export function checkAll() {
     const started = Date.now();
     platforms[p.id] = checkPlatform({ snapshot, manifest: buildManifest({ repoDir: dirs[p.id], platform: p, snapshot }) });
     console.warn(`${p.id}: ${((Date.now() - started) / 1000).toFixed(1)} 秒`);
+  }
+  // An allowlist that is not where platforms.json says: the check goes on with an empty one, so
+  // every allowed difference shows as 要対応. Say so in the output (the report is unchanged).
+  const noAllowlist = config.platforms.filter((p) => platforms[p.id] && p.allowlist && !fs.existsSync(path.join(dirs[p.id], p.allowlist)));
+  if (noAllowlist.length) {
+    summary(noAllowlist.map((p) => `::warning::${p.name}: 許容リスト ${p.allowlist} が ${dirs[p.id]} に無いので、空として照合した（許容したはずの差分も要対応に出る。platforms.json の allowlist を確かめる）`).join("\n"));
   }
   return { snapshotSource: snapshot.source, snapshotFetchedAt: snapshot.fetchedAt, platforms };
 }

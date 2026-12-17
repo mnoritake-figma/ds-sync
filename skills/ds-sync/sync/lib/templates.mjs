@@ -162,7 +162,7 @@ export const ALLOW_CATEGORIES = {
  * "$renamed": "古い名前" … Figma での部品の改名（component_renamed）を確認済みにする。
  * category: "code-only"（コードにしか無い。Figma に出す予定もない）/ "pending-figma"（Figma に
  * property ができたらテンプレートで対応する）。figmaProperty は pending-figma のとき、Figma に
- * 現れるはずの property 名（省略時は prop と同じ名前を、大文字小文字・空白・is/has を無視して探す）。
+ * 現れるはずの property 名（省略時は prop と同じ名前を、大文字小文字・空白・記号・先頭の is/has/show を無視して探す）。
  * Returns { [key]: { figma: { prop: { reason } }, code: { prop: { reason, category, figmaProperty? } }, roots: { element: { reason } }, renamed: [name], problems: [] } }.
  */
 export function readAllowlist(file) {

@@ -110,7 +110,8 @@ description: Figma のライブラリの部品・Code Connect のテンプレー
 - 定期の照合で残している作業フォルダの `state/` を書き換えないため、手元の確認は**作業用の状態のフォルダ**で行う：
   作業フォルダの `state/` を一時フォルダに複製し（無ければ空のフォルダ）、以降のコマンドに
   `DS_SYNC_STATE_DIR=<その一時フォルダ>` を付ける。
-- 既定は、複製した snapshot をそのまま使う（Figma に問い合わせない）。
+- 既定は、複製した snapshot をそのまま使う（Figma に問い合わせない）。複製する state が無かった（空のフォルダ）ときは
+  snapshot が無いので、`check` は「スナップショットがありません」で止まる。先に下の `snapshot` を実行する。
 - 最新で見たいときは、同じ `DS_SYNC_STATE_DIR` を付けて `node <skill>/sync/ds-sync.mjs snapshot` を実行する
   （`FIGMA_TOKEN` が要る）。
 
@@ -183,7 +184,7 @@ description: Figma のライブラリの部品・Code Connect のテンプレー
      `fileUrl` は `https://www.figma.com/design/<fileKey>`。照合から外すページ（既定 `["Icons"]`）。
    - プラットフォームごとに：GitHub のリポジトリ（`owner/name`）、表示名（Notion の列名になる）、コードの読み方
      （React・React Native は `typescript`、SwiftUI は `swift-source`）、`figma.config.json` の場所、
-     許容リストの場所（既定 `ds-sync.allow.json`）。SwiftUI でアプリの中の部品（public でない init）を読むなら
+     許容リストの場所（各リポジトリに実際にある場所。例 `ds-sync.allow.json`。書かないと許容リストを読まず、場所が違うと空として照合する）。SwiftUI でアプリの中の部品（public でない init）を読むなら
      `minimumAccessLevel`（例 `internal`）。
      手元に clone してあるものを使うなら `dir`。使わないプラットフォームはひな形から消す。
    - `<…>` が残っていないことを確かめる（残っていると ds-sync は止まる）。
