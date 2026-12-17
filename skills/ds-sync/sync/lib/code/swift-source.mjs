@@ -30,9 +30,9 @@
 // are read as if every branch were there: an init in any branch is a candidate, so a template that
 // can call one of them is not reported; stored properties inside `#if` make the memberwise init
 // unreadable (unresolved when it would count). A private / fileprivate property wrapper with an
-// initial value does not take part in the memberwise init; when only initialized private /
-// fileprivate properties would lower its access level (that depends on the Swift version), it is
-// unresolved.
+// initial value, and a `let` with an initial value, do not take part in the memberwise init; when
+// only initialized private / fileprivate vars (`= …`, optional, lazy) would lower its access level
+// (that depends on the Swift version), it is unresolved.
 import fs from "node:fs";
 import path from "node:path";
 import { createRequire } from "node:module";
@@ -438,14 +438,17 @@ function initsOf(mod, t, minimum, depth = 0) {
     // Memberwise init: private if a stored property is private, fileprivate if one is, else internal.
     // A private / fileprivate property wrapper with an initial value (`@State private var on = false`)
     // is left out of the memberwise init and does not lower its access level.
+    // A `let` with an initial value is never a parameter and does not lower the access level either.
     const hiddenWrapper = (p) => p.wrapper && p.hasValue && (p.access ?? LEVEL.internal) < LEVEL.internal;
-    const counted = stored.filter((p) => !hiddenWrapper(p));
+    const counted = stored.filter((p) => !hiddenWrapper(p) && !(p.isLet && p.hasValue));
+    // "Initialized" as Swift counts it: `= …`, an optional `var` (nil by default), or `lazy`.
+    const initialized = (p) => p.hasValue || (!p.isLet && p.optional) || p.lazy;
     const levelOf = (props) => Math.min(LEVEL.internal, ...props.map((p) => p.access ?? LEVEL.internal));
     const lowest = levelOf(counted);
-    // Whether an initialized private / fileprivate property (`private var x = 0`, `private let id = 1`)
+    // Whether an initialized private / fileprivate var (`private var x = 0`, `private var y: Int?`)
     // lowers the access level depends on the Swift version, so when only such properties lower it,
     // the init is not judged (it would be a false "no init" otherwise).
-    const certain = levelOf(counted.filter((p) => !p.hasValue));
+    const certain = levelOf(counted.filter((p) => !initialized(p)));
     if (Math.min(certain, access) >= minimum && Math.min(lowest, access) < minimum) {
       return { unresolved: "初期値のある private / fileprivate の保存プロパティがあり、memberwise init の公開範囲が Swift の版によって変わる" };
     }

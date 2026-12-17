@@ -104,7 +104,7 @@ console.log("■ ソースの読み取り（swift-source、fixture の SampleDS�
 
   console.log("\n■ ソースの読み取り（swift-source、fixture の SampleKit：ソースから組み立てるもの）");
   const kit = (name) => ({ id: name, file: path.join(repo, "Sources", "SampleKit", "SampleField.swift"), name });
-  const names2 = ["SampleField", "SampleCard", "SampleSecret", "SampleStateView", "SampleInitializedPrivate", "SampleInitializedPrivateLet", "SamplePlatformButton", "SampleConditionalStored", "SampleMacroView", "SampleSubControl", "SampleUIKitControl", "SampleStyled", "SampleExternalAlias", "SampleSize"];
+  const names2 = ["SampleField", "SampleCard", "SampleSecret", "SampleStateView", "SampleInitializedPrivate", "SampleInitializedPrivateLet", "SampleOptionalPrivate", "SamplePlatformButton", "SampleConditionalStored", "SampleMacroView", "SampleSubControl", "SampleUIKitControl", "SampleStyled", "SampleExternalAlias", "SampleSize"];
   const k = readSwiftSource(repo, names2.map(kit), { minimumAccessLevel: "internal" });
   const sig = (r, first) => r.signatures?.find((x) => x.params[0] === first);
   const field = sig(k.SampleField, "title") && k.SampleField.signatures.find((x) => x.params.length > 1);
@@ -115,7 +115,8 @@ console.log("■ ソースの読み取り（swift-source、fixture の SampleDS�
   record("初期値の無い private の保存プロパティがあれば memberwise init は private（internal 以上としては無い）", same(plain(k.SampleSecret.props), {}), k.SampleSecret);
   record("初期値つきの private なプロパティラッパー（@State private var on = false）は memberwise init に入らず、公開範囲も狭めない", k.SampleStateView.status === "ok" && same(sig(k.SampleStateView, "title")?.params, ["title"]) && same(sig(k.SampleStateView, "title")?.required, ["title"]), k.SampleStateView);
   record("初期値つきの private var だけが公開範囲を狭めるときは判定しない（unresolved。Swift の版で変わる）", k.SampleInitializedPrivate.status === "unresolved" && /Swift の版/.test(k.SampleInitializedPrivate.reason), k.SampleInitializedPrivate);
-  record("初期値つきの private let だけが公開範囲を狭めるときも判定しない（unresolved）", k.SampleInitializedPrivateLet.status === "unresolved" && /Swift の版/.test(k.SampleInitializedPrivateLet.reason), k.SampleInitializedPrivateLet);
+  record("初期値つきの private let は引数にならず、公開範囲も狭めない", k.SampleInitializedPrivateLet.status === "ok" && same(sig(k.SampleInitializedPrivateLet, "title")?.params, ["title"]), k.SampleInitializedPrivateLet);
+  record("省略可能（?）な private var も初期値つきとして扱い、それだけが公開範囲を狭めるときは判定しない（unresolved）", k.SampleOptionalPrivate.status === "unresolved" && /Swift の版/.test(k.SampleOptionalPrivate.reason), k.SampleOptionalPrivate);
   const memberwisePublic = readSwiftSource(repo, [kit("SampleField")], {}).SampleField;
   record("memberwise init は internal 以下なので、既定（public）では数えない", same(plain(memberwisePublic.props), {}) || memberwisePublic.status === "no-export", memberwisePublic);
   record("#if の両方の枝の init を候補にする", k.SamplePlatformButton.signatures.length === 2 && same(plain(k.SamplePlatformButton.props).hover, ["none", "pointer"]), k.SamplePlatformButton);

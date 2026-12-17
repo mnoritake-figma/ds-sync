@@ -64,9 +64,16 @@ struct SampleInitializedPrivate: View {
     var body: some View { Text(title) }
 }
 
-// An initialized private let: the same
+// An initialized private let is not a parameter and does not lower the access level
 struct SampleInitializedPrivateLet: View {
     let title: String
     private let id = 1
+    var body: some View { Text(title) }
+}
+
+// A private optional var is initialized (nil): the same as `private var count = 0`
+struct SampleOptionalPrivate: View {
+    let title: String
+    private var note: String?
     var body: some View { Text(title) }
 }

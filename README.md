@@ -934,7 +934,7 @@ LLM による第 2 段階の見直しは、配布物には入っていません�
 - マクロ：マクロの付いた型、本体にマクロのある型（init を足すことがあるため）
 - 別のモジュールの型・親クラス：別のモジュールのクラスを継承したクラス（受け継ぐ init が分からない）、別のモジュールの型を指す typealias。引数の型が別のモジュールの型なら、その引数は「値は問わない」として読む
 - extension しか無い型（宣言が別のモジュールにある）
-- 初期値のある `private`・`fileprivate` の保存プロパティ（`private var count = 0`・`private let id = 1`）だけが memberwise init の公開範囲を狭める場合（狭めるかどうかが Swift の版で変わる）。初期値のある `private` なプロパティラッパー（`@State private var on = false`）は、memberwise init に入らず公開範囲も狭めないものとして読む
+- 初期値のある `private`・`fileprivate` の `var`（`private var count = 0`・省略可能な `private var note: String?`・`lazy`）だけが memberwise init の公開範囲を狭める場合（狭めるかどうかが Swift の版で変わる）。初期値のある `private`・`fileprivate` なプロパティラッパー（`@State private var on = false`）と、初期値のある `let`（`private let id = 1`）は、memberwise init に入らず公開範囲も狭めないものとして読む
 - `#if` の中の保存プロパティ（memberwise init を組み立てられない）。`#if` の中の init は、どの枝のものも候補にする（どれかで呼べれば一致）
 - tree-sitter が構文として読めない部分
 
