@@ -3,7 +3,7 @@
 // Token values are never printed: only whether they are set, and what the services answered.
 import fs from "node:fs";
 import path from "node:path";
-import { fetchable, gitRunner, remoteHead } from "./checkout.mjs";
+import { fetchable, gitIsRecentEnough, gitRunner, MIN_GIT, parseGitVersion, remoteHead } from "./checkout.mjs";
 import { configPath, homeDir, homeSpec, loadConfig, notionDataSourceId, platformDirs, setupHint, stateDirOf } from "./config.mjs";
 import { checkTokensFile, lookedIn, readToken, setTokensHint, SOURCE_LABEL, TOKENS, useKeychain } from "./tokens.mjs";
 
@@ -60,7 +60,7 @@ async function probe(fetchImpl, url, init) {
  * The checks. `fetch` and `git` can be replaced (tests). `offline`: no network at all (Figma, Notion,
  * git ls-remote). Returns { items: [{ status: "ok" | "ng" | "skip", name, detail, fix?, required }], failed }.
  */
-export async function doctor({ syncDir, args = [], env = process.env, offline = false, fetch: fetchImpl = globalThis.fetch, git = gitRunner(env), nodeVersion = process.versions.node, keychain, security } = {}) {
+export async function doctor({ syncDir, args = [], env = process.env, offline = false, fetch: fetchImpl = globalThis.fetch, git = gitRunner(env), gitVersion, nodeVersion = process.versions.node, keychain, security } = {}) {
   const items = [];
   const add = (status, name, detail, { fix, required = true } = {}) => items.push({ status, name, detail, ...(fix ? { fix } : {}), required });
 
@@ -68,6 +68,22 @@ export async function doctor({ syncDir, args = [], env = process.env, offline = 
   const major = Number(String(nodeVersion).split(".")[0]);
   if (major >= 20) add("ok", "Node.js", `v${nodeVersion}`);
   else add("ng", "Node.js", `v${nodeVersion}（20 以上が要る）`, { fix: "Node.js 20 以上（推奨 22）を入れる" });
+
+  // git: 2.31 or later reads the token's header from the environment (lib/checkout.mjs gitEnv)
+  let gitText = gitVersion;
+  if (gitText === undefined) {
+    try {
+      gitText = gitRunner(env)(["--version"]).trim();
+    } catch (e) {
+      gitText = null;
+      add("ng", "git", e.message, { fix: "git（2.31 以上）を入れる（Mac なら xcode-select --install）" });
+    }
+  }
+  if (gitText !== null) {
+    const v = parseGitVersion(gitText);
+    if (gitIsRecentEnough(v)) add("ok", "git", String(gitText).replace(/^git version /, "v"));
+    else add("ng", "git", `${gitText || "版を読めない"}（${MIN_GIT.join(".")} 以上が要る。トークンを引数ではなく環境変数で git に渡すため）`, { fix: `git を ${MIN_GIT.join(".")} 以上に更新する（Mac なら Xcode のコマンドラインツールか Homebrew の git）` });
+  }
 
   // the work folder (DS_SYNC_HOME): platforms.json, state/, .platforms/, proposals/
   const home = homeDir(env);

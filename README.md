@@ -323,7 +323,7 @@ node <skill>/sync/ds-sync.mjs run（macOS で。作業フォルダ DS_SYNC_HOME 
 | `NOTION_TOKEN` | run・notion・notion-setup・doctor | Notion のインテグレーションのトークン |
 | `NOTION_DATA_SOURCE_ID` | run・notion・doctor | 任意。Notion のデータソースの ID（無ければ `platforms.json` の `notion.dataSourceId`） |
 | `DS_SYNC_GITHUB_TOKEN`（または `GITHUB_TOKEN`） | issues・ui-mappings | Issue を起票するトークン（Issues: Read and write） |
-| `CHECKOUT_TOKEN` | run・checkout-platforms・doctor | 他の private リポジトリを読むトークン（無ければ `GITHUB_TOKEN`、それも無ければ git の設定のまま。パスワードの入力は待たずに失敗する） |
+| `CHECKOUT_TOKEN` | run・checkout-platforms・doctor | 他の private リポジトリを読むトークン（無ければ `GITHUB_TOKEN`、それも無ければ git の設定のまま。パスワードの入力は待たずに失敗する）。git には引数ではなく環境変数で渡す（[9.2](#92-トークン個人に紐づかないものファイルかキーチェーンか環境変数)。git 2.31 以上） |
 | `DS_SYNC_HOME` | すべて | 作業フォルダ（既定 `~/ds-sync`。`~` を展開する）。設定（`platforms.json`）・状態（`state/`）・取ってきたリポジトリ（`.platforms/`）・許容リストの案（`proposals/`）の場所がこれで決まる |
 | `DS_SYNC_BASELINE_REF`・`DS_SYNC_BASELINE_REPO`・`DS_SYNC_BASELINE_PATH` | pr-check | 任意。state を git で管理しているときの、基準の ref・リポジトリ・その中の state の場所（オプションの代わり） |
 | `DS_SYNC_TOKENS_FILE` | すべて・set-tokens.sh | トークンのファイル（既定 `~/.config/ds-sync/tokens.env`。`~` を展開する）。作業フォルダの外に置く（[9.2](#92-トークン個人に紐づかないものファイルかキーチェーンか環境変数)） |
@@ -348,7 +348,7 @@ CI で動かすときだけ使う環境変数は [15](#15-ci-で使う場合の�
 │  ├─ runner.mjs            run：変化の判定（decide）・取得（変わったものだけ）・照合・Notion・要約（標準出力）
 │  ├─ commands.mjs          poll・snapshot・check・pr-check・parse-check・notion・issues の本体
 │  ├─ baseline.mjs          pr-check の基準を git から読むとき（任意。ある commit の state を git show で読む）
-│  ├─ checkout.mjs          各リポジトリの取得（浅い clone。取り直すかの判定 needsFetch、一時フォルダの掃除）と、commit の読み取り（ls-remote・log）
+│  ├─ checkout.mjs          各リポジトリの取得（浅い clone。取り直すかの判定 needsFetch、一時フォルダの掃除）と、commit の読み取り（ls-remote・log）。トークンを使う git はすべて gitRunner を通す（トークンは環境変数で渡し、エラーの文にコマンドラインを含めない）
 │  ├─ figma.mjs             Figma REST：公開一覧・snapshot・レイヤー・ハッシュ・差分・改名の引き継ぎ
 │  ├─ templates.mjs         テンプレートを集める・実行して manifest を作る・許容リストを読む
 │  ├─ run/
@@ -514,7 +514,7 @@ CI で動かすときだけ使う環境変数は [15](#15-ci-で使う場合の�
 
 ### 9.1 実行のしかた
 
-**前提**：macOS で、エージェント（または人）がスキルのフォルダのコマンドを動かします（毎回同じ Mac。作業フォルダの state がそこに残る）。Node.js 20 以上（推奨 22）と git が要ります。Swift のプラットフォームを照合するなら、symbol graph を作るために Xcode（Swift）と jq も要ります（照合そのものは、commit 済みの symbol graph を読むだけ）。
+**前提**：macOS で、エージェント（または人）がスキルのフォルダのコマンドを動かします（毎回同じ Mac。作業フォルダの state がそこに残る）。Node.js 20 以上（推奨 22）と git（2.31 以上）が要ります。Swift のプラットフォームを照合するなら、symbol graph を作るために Xcode（Swift）と jq も要ります（照合そのものは、commit 済みの symbol graph を読むだけ）。
 
 ふだんは 2 つのコマンドだけを使います（エージェントのスキルもこの 2 つを動かす）。どのディレクトリから動かしても同じです（設定と状態は作業フォルダから読む）。
 
@@ -531,6 +531,7 @@ node <skill>/sync/ds-sync.mjs run               # 変化があれば照合し、
 | 項目 | 確かめること |
 |---|---|
 | Node.js | 20 以上か |
+| git | 2.31 以上か（`CHECKOUT_TOKEN` を引数ではなく環境変数で git に渡すため。[9.2](#92-トークン個人に紐づかないものファイルかキーチェーンか環境変数)） |
 | 作業フォルダ | `DS_SYNC_HOME`（既定 `~/ds-sync`）があるか。無ければ作り方（`mkdir -p ~/ds-sync && cp <skill>/sync/platforms.example.json ~/ds-sync/platforms.json`）を出す |
 | platforms.json | あるか、ひな形の値が残っていないか、必須の項目（fileKey・各プラットフォームの id・name・repo・figmaConfig・codeCheck、swift-symbolgraph なら symbolGraph） |
 | 依存 | `npm ci --prefix <skill>/sync` で入るもの（@figma/code-connect・typescript・tree-sitter・tree-sitter-swift） |
@@ -552,7 +553,7 @@ node <skill>/sync/ds-sync.mjs run               # 変化があれば照合し、
 
 - **同時に動かさない**：`run` は、状態のフォルダに `.run.lock` を作ってから始め、終わったら消します。予約実行と手で動かした `run` が重なったときは、あとから始めた方が「別の run が動いています」と出して終了コード 2 で止まります。前の run が強制終了されてロックだけが残っていた場合（その pid のプロセスが無い）は、引き継いで動きます。
 - **要約**：標準出力だけに出します（ファイルには書かない。エージェントのスキルはこの出力から報告を作る）。照合した理由（変化があった Figma の部品・commit が変わったリポジトリ）、プラットフォームごとの「取り直した／前回の取得分を使った（commit の先頭 7 文字）」、照合の日時、使った snapshot の取得日時、前回の照合の日時、プラットフォームごとの件数、Notion を更新したか、前回の report と比べて新しく増えたずれ（`regressions`）と解消したずれ。前回の report が無い初回は、今あるずれをすべて「増えた」として数えます。照合しなかった回は、その理由と前回の照合の日時だけを出します。
-- **終了コード**：照合を終えたら、ずれがあっても 0（記録が役目）。`--fail-on-new-drift` を付けたときだけ、増えたずれがあれば 1。設定・環境の誤り（platforms.json・依存・FIGMA_TOKEN）は 2。照合の途中の失敗（通信・clone など）は 1。
+- **終了コード**：照合を終えたら、ずれがあっても 0（記録が役目）。`--fail-on-new-drift` を付けたときだけ、増えたずれがあれば 1。設定・環境の誤り（platforms.json・依存・FIGMA_TOKEN）は 2。照合の途中の失敗（通信・clone など）は 1。git が失敗したときのエラーの文は、サブコマンド・対象の URL・終了コード・git の stderr だけで、コマンドラインも環境変数も含みません（stderr にトークンが出ていれば伏せる）。
 - **書くもの**：作業フォルダの `state/`（figma-snapshot・report・publish-index・run-index）と `.platforms/`。state は作業フォルダに残り、次の run の比較に使います。**commit・push はしない**。
 - **定期的に回す**：スキルを定期的に動かします（[10.7](#107-定期的に回す)）。変化が無ければ Figma の API を 2 回と `git ls-remote` を呼ぶだけで終わるので、短い間隔でも負担は小さいです。間隔は導入先が決め、[PROJECT.md](PROJECT.md) に書きます。
 
@@ -608,6 +609,7 @@ bash <skill>/sync/scripts/set-tokens.sh --store keychain --delete NOTION_TOKEN  
 
 - 項目ごとに、何のトークンか・どこで作るか・要る権限（下の表と同じ）を表示します。
 - **ファイルのとき**：`umask 077` で、無ければフォルダを 700・ファイルを 600 で作ります。値は `read -s`（画面に出さない）で受け取り、すぐに `printf`（bash の組み込み）でファイルに書いて変数から消します。値はコマンドラインの引数（`ps` で見えるもの）にも、外部のコマンドの引数にも、シェルの履歴・ログにも載りません。同じ名前の行があれば置き換え（ほかの行は残す。一時ファイル（600）に書いてから `mv`）、空の入力なら今の値を残します。持ち主が本人でないファイルは書き換えません。
+- **ds-sync が git に渡すとき**：`CHECKOUT_TOKEN`（無ければ `GITHUB_TOKEN`）は、git のコマンドラインの引数（`ps` で見えるもの）には載せず、環境変数（`GIT_CONFIG_COUNT`・`GIT_CONFIG_KEY_n=http.https://github.com/.extraheader`・`GIT_CONFIG_VALUE_n=AUTHORIZATION: basic …`。git 2.31 以上が読む）で、github.com への接続にだけ付けます。clone などが失敗したときのエラーの文にも、コマンドラインと環境変数は入れません（git の stderr にトークンが出ていれば、平文も base64 も伏せる）。環境変数は同じユーザーのプロセスからは読めるので（`ps eww` など）、照合を動かす Mac のユーザーを人と共有しないでください。
 - **キーチェーンのとき**：値の入力は `security add-generic-password … -w`（`-w` を最後に置くと、`security` 自身が画面に出さずに入力を求める。`man security` の推奨のやり方）に任せるので、値はスクリプトの変数にも残りません。
 - 端末が無いところ（エージェントのシェルなど）では、保存を始めずに止まります。
 - **ファイルの形式**：`NAME=value` の行。`#` で始まる行と空行は読み飛ばし、名前と値の前後の空白と、値全体を囲む引用符（`"…"`・`'…'`）は外します。最初の `=` で分けるので、値に `=` を含めてもよい。シェルの文法ではありません（ds-sync が自分で読む。`source` しない。変数の展開もしない）。手で書いてもよいですが、権限を 600 にしてください。
@@ -677,7 +679,7 @@ REST API 用のプランアクセストークンは Code Connect の書き込み
 
 手で行う場合は、以下を上から順に進めます。決めた値は [PROJECT.md](PROJECT.md) を作業フォルダにコピーして書き残しておくと、後で読む人（と LLM）が助かります（作業フォルダを作り直すときにも使える）。
 
-**前提**：照合は macOS で、毎回同じ Mac でエージェント（または人）が動かします。Node.js 20 以上（推奨 22）と git。Swift のプラットフォームを照合するなら Xcode（Swift）と jq（symbol graph を作るスクリプトが使う）。
+**前提**：照合は macOS で、毎回同じ Mac でエージェント（または人）が動かします。Node.js 20 以上（推奨 22）と git（2.31 以上）。Swift のプラットフォームを照合するなら Xcode（Swift）と jq（symbol graph を作るスクリプトが使う）。
 
 ### 10.1 スキルを追加する
 
@@ -744,6 +746,7 @@ REST API 用のプランアクセストークンは Code Connect の書き込み
 | 「変化あり」の見方を変える | `lib/runner.mjs` の `decide`（と、各リポジトリの commit の読み方は `lib/checkout.mjs` の `localHead`・`remoteHead`） |
 | どのリポジトリを取り直すか | `lib/checkout.mjs` の `needsFetch` |
 | トークンの読み方・保存先 | `lib/tokens.mjs`（環境変数 → ファイル → キーチェーン。ファイルの場所は `DS_SYNC_TOKENS_FILE`）と `scripts/set-tokens.sh` |
+| git へのトークンの渡し方・git のエラーの文 | `lib/checkout.mjs` の `gitEnv`（環境変数で渡す）・`gitError`（コマンドラインを含めない・伏せる）・`gitRunner`（トークンを使う git（取得・run・doctor の ls-remote・checkout-platforms.mjs）はすべてこれを通す） |
 | 作業フォルダ・設定・状態の場所 | 環境変数 `DS_SYNC_HOME`・`DS_SYNC_CONFIG`・`DS_SYNC_STATE_DIR`（決まりは `lib/config.mjs`） |
 | run の要約の形 | `lib/runner.mjs`（標準出力） |
 | Notion を使わない・列を変える | 使わないなら NOTION_TOKEN を入れない（`run` は書かない）か `--no-notion`。列は `lib/notion.mjs` の `notionColumns`（作る列）と `rowFor`・書き込み部分（書く列）をそろえて直す（`test/notion-setup.mjs`・`test/outputs.mjs` の期待も直す） |
@@ -782,8 +785,8 @@ Docker の中で macOS を動かす方法（Docker-OSX など）は、macOS の�
 | `test/run-templates.mjs` | fixture（`test/fixtures/run-repo`、REST の応答の形の `rest-nodes.json`）で、テンプレートの書き方・判定の種類・許容リスト・ラチェット・`pr-check` の基準（作業フォルダの state、任意で git の commit と `--baseline-path`）・入れ子のレイヤー・imports・改名・設定ファイルが無い／ひな形のままのときの止まり方を確かめる |
 | `test/outputs.mjs` | ネットワークを使わずに（fetch を差し替えて）、Figma REST（snapshot・短い間隔の確認・`skipPages`）、Notion の行（9.3 の列・同期キー）、Issue の起票・更新・クローズ、公開ログの読み取りを確かめる |
 | `test/swift-code.mjs` | Swift の symbol graph の読み取り（fixture の `SampleDS.symbols.json`） |
-| `test/commands.mjs` | `doctor`（作業フォルダの有無と作り方・設定・依存・環境変数・通信の見分け・各リポジトリ）と `run`（初回は全部見る・変化が無ければ止まって state のファイルを 1 つも書き換えない・`--full`・Figma の公開や commit の変化・要約は標準出力だけ（`run-summary.json` のようなファイルは書かない）・増えたずれと解消したずれ・作業フォルダに `state/`・`.platforms/` を作る・変わったリポジトリだけを取り直す（手元に無い・commit が違う・main を読めない・中身が変えられている）・Notion・終了コード）。fetch と git を差し替え、状態は一時フォルダに書く。トークンの値が出力に出ないことも確かめる。`notion`・`issues` をコマンドとして呼び、読み込めることも確かめる |
-| `test/checkout.mjs` | 各リポジトリの取得（git を差し替える）：成功したら置き換わる・失敗しても前回の取得分が残る・取得の前に `<id>.tmp-*` の残りを消す・`--pair-branch`、git の認証（パスワードの入力を待たない、`CHECKOUT_TOKEN` を `GITHUB_TOKEN` より先に使う、トークンを平文で引数に出さない） |
+| `test/commands.mjs` | `doctor`（作業フォルダの有無と作り方・git の版・設定・依存・環境変数・通信の見分け・各リポジトリ）と `run`（初回は全部見る・変化が無ければ止まって state のファイルを 1 つも書き換えない・`--full`・Figma の公開や commit の変化・要約は標準出力だけ（`run-summary.json` のようなファイルは書かない）・増えたずれと解消したずれ・作業フォルダに `state/`・`.platforms/` を作る・変わったリポジトリだけを取り直す（手元に無い・commit が違う・main を読めない・中身が変えられている）・Notion・終了コード）。fetch と git を差し替え、状態は一時フォルダに書く。トークンの値が出力に出ないことも確かめる。`notion`・`issues` をコマンドとして呼び、読み込めることも確かめる |
+| `test/checkout.mjs` | 各リポジトリの取得（git を差し替える）：成功したら置き換わる・失敗しても前回の取得分が残る・取得の前に `<id>.tmp-*` の残りを消す・`--pair-branch`、git の認証（パスワードの入力を待たない、`CHECKOUT_TOKEN` を `GITHUB_TOKEN` より先に使う、トークンは引数に無く（平文も base64 も）環境の `GIT_CONFIG_VALUE_n` にある、呼び出し側の環境と混ぜても消えない）、git が失敗したときの例外（サブコマンド・URL・終了コード・伏せた stderr だけ）、偽の git と、ローカルの bare リポジトリに向けた本物の git で `run`（コマンド）と `checkout-platforms.mjs` を失敗させても出力にトークンが出ないこと、`run` のロック（動いている run があれば 2、残った古いロックは引き継ぐ） |
 
 ルールを変えたら、**直す前のコードで落ち、直した後で通る**テストを必ず足してください。
 

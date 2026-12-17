@@ -114,6 +114,19 @@ await scenario("doctor: 作業フォルダが無ければ作り方（mkdir と p
   assert.equal(given.failed, 0, formatDoctor(given));
 });
 
+await scenario("doctor: git は 2.31 以上（トークンを環境変数で渡すため）。古ければ要対応", async () => {
+  const env = { DS_SYNC_CONFIG: configFile(config), FIGMA_TOKEN: SECRET };
+  const ok = await doctor({ syncDir: sync, env, offline: true, git: () => "", gitVersion: "git version 2.39.5 (Apple Git-154)" });
+  assert.equal(item(ok, "git").status, "ok");
+  assert.equal(ok.failed, 0, formatDoctor(ok));
+  const old = await doctor({ syncDir: sync, env, offline: true, git: () => "", gitVersion: "git version 2.30.9" });
+  assert.equal(item(old, "git").status, "ng");
+  assert.match(item(old, "git").detail, /2\.31 以上が要る/);
+  assert.equal(old.failed, 1);
+  // 指定しなければ、手元の git の版を読む
+  assert.ok(item(await doctor({ syncDir: sync, env, offline: true, git: () => "" }), "git"));
+});
+
 await scenario("doctor: 届かない（プロキシ・許可リスト）・トークンが違う・Notion の ID が片方だけ、を見分ける", async () => {
   const env = { DS_SYNC_CONFIG: configFile(config), FIGMA_TOKEN: SECRET, NOTION_TOKEN: NOTION_SECRET };
   const down = await doctor({ syncDir: sync, env, fetch: async () => Promise.reject(Object.assign(new Error("fetch failed"), { cause: { code: "ENOTFOUND" } })), git: () => "" });

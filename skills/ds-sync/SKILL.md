@@ -48,7 +48,7 @@ description: Figma のライブラリの部品・Code Connect のテンプレー
 ## 前提
 
 - macOS で動かす（毎回同じ Mac で動かす想定。作業フォルダの state がそこに残る）。
-- Node.js 20 以上と git。Swift を照合する場合は Xcode と jq も要る（symbol graph を作るスクリプトが使う）。
+- Node.js 20 以上と git（2.31 以上）。Swift を照合する場合は Xcode と jq も要る（symbol graph を作るスクリプトが使う）。
 - 依存がスキルのフォルダに入っている：`npm ci --prefix <skill>/sync --ignore-scripts`
   （入っていなければ実行してよい。スキルを更新してフォルダが入れ替わったときも入れ直す）。
 - 作業フォルダに `platforms.json` がある。無ければ「C. 初回セットアップ」（定期の照合なら、要対応を報告して止まる）。
@@ -171,7 +171,7 @@ description: Figma のライブラリの部品・Code Connect のテンプレー
 まだ何も設定していない人を、`doctor` が通って初回の照合が終わるところまで案内する。人とやり取りしながら進める
 （定期の照合として起動されたときはここに入らない）。各段で、エージェントが実行してよいものと、人に頼むものを分ける。
 
-1. **前提と依存**：macOS か、Node.js 20 以上と git があるかを確かめる（`node --version`・`git --version`）。
+1. **前提と依存**：macOS か、Node.js 20 以上と git（2.31 以上）があるかを確かめる（`node --version`・`git --version`）。
    Swift のプラットフォームがあるなら Xcode と jq も（`xcode-select -p`・`jq --version`）。足りなければ入れ方を伝える。
    依存を入れる：`npm ci --prefix <skill>/sync --ignore-scripts`（エージェントが実行してよい）。
 2. **作業フォルダ**：`mkdir -p ~/ds-sync && cp <skill>/sync/platforms.example.json ~/ds-sync/platforms.json`

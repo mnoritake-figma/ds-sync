@@ -6,10 +6,13 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { checkoutPlatforms, gitRunner, needsFetch } from "../lib/checkout.mjs";
 import { runCommand } from "../lib/runner.mjs";
 
 const envBefore = process.env.GIT_TERMINAL_PROMPT;
+const sync = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const tmp = (name) => fs.mkdtempSync(path.join(os.tmpdir(), `ds-${name}-`));
 const platform = { id: "swift", name: "Swift", repo: "example/sample-ds-swift" };
 const results = [];
@@ -91,26 +94,154 @@ scenario("--pair-branch は同じ名前のブランチがあればそれを取�
   assert.ok(calls.some((c) => c.startsWith("clone") && c.includes("--branch feat/x")));
 });
 
-scenario("gitRunner：パスワードの入力を待たない（GIT_TERMINAL_PROMPT=0）、トークンは引数に出さず、CHECKOUT_TOKEN を GITHUB_TOKEN より先に使う", () => {
-  if (process.platform === "win32") return;
+const TOKEN = "ghs_CHECKOUT-secret-value-0123456789";
+const b64 = (t) => Buffer.from(t).toString("base64");
+/** Every form of a token that must not be printed: the value, base64 of "x-access-token:<value>" (the header) and base64 of the value. */
+const forms = (t) => [t, b64(`x-access-token:${t}`), b64(t), b64(`x-access-token:${t}`).replace(/=+$/, ""), b64(t).replace(/=+$/, "")];
+const leaks = (text, t = TOKEN) => forms(t).filter((f) => String(text).includes(f));
+/**
+ * A git on PATH that writes its arguments (one per line, ARG=…) and the git settings it got through the
+ * environment (ENV …) into `record`, and prints them too; `fail`: also prints the token's header and
+ * value to stderr (as a careless git or proxy might) and exits 128.
+ */
+function fakeGitBin({ record, fail = false }) {
   const bin = tmp("bin");
-  const fake = path.join(bin, "git");
-  fs.writeFileSync(fake, '#!/bin/sh\necho "PROMPT=$GIT_TERMINAL_PROMPT"\nfor a in "$@"; do echo "ARG=$a"; done\n');
-  fs.chmodSync(fake, 0o755);
-  const base = { ...process.env, PATH: `${bin}${path.delimiter}${process.env.PATH}`, GIT_TERMINAL_PROMPT: "1" };
-  delete base.CHECKOUT_TOKEN;
-  delete base.GITHUB_TOKEN;
+  fs.writeFileSync(
+    path.join(bin, "git"),
+    [
+      "#!/bin/sh",
+      `rec=${JSON.stringify(record)}`,
+      'for a in "$@"; do echo "ARG=$a" >> "$rec"; echo "ARG=$a"; done',
+      'echo "ENV PROMPT=$GIT_TERMINAL_PROMPT COUNT=$GIT_CONFIG_COUNT" >> "$rec"',
+      'echo "ENV KEY_0=$GIT_CONFIG_KEY_0" >> "$rec"; echo "ENV VALUE_0=$GIT_CONFIG_VALUE_0" >> "$rec"',
+      'echo "ENV KEY_1=$GIT_CONFIG_KEY_1" >> "$rec"; echo "ENV VALUE_1=$GIT_CONFIG_VALUE_1" >> "$rec"',
+      'echo "PROMPT=$GIT_TERMINAL_PROMPT"',
+      ...(fail ? ['echo "fatal: unable to access: $GIT_CONFIG_VALUE_0 ($CHECKOUT_TOKEN)" >&2', "exit 128"] : []),
+      "",
+    ].join("\n"),
+  );
+  fs.chmodSync(path.join(bin, "git"), 0o755);
+  return bin;
+}
+/** `env` without the git settings given through the environment (the shell running the tests may have some). */
+function withoutGitConfig(env) {
+  for (const k of Object.keys(env)) if (/^GIT_TRACE|^GIT_CONFIG_(COUNT|KEY_|VALUE_)/.test(k)) delete env[k];
+  return env;
+}
+/** The environment of a child process: no real HOME, keychain, token file or git settings of the user. */
+function childEnv(extra = {}) {
+  const home = tmp("home");
+  const env = { ...process.env, HOME: home, DS_SYNC_HOME: path.join(home, "ds-sync"), DS_SYNC_KEYCHAIN: "0", DS_SYNC_TOKENS_FILE: path.join(home, "no-tokens.env"), GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: path.join(home, "no-gitconfig"), ...extra };
+  return withoutGitConfig(env);
+}
+
+scenario("gitRunner：パスワードの入力を待たない（GIT_TERMINAL_PROMPT=0）、トークンは引数に無く（平文も base64 も）、環境の GIT_CONFIG_VALUE_0 で渡す。CHECKOUT_TOKEN を GITHUB_TOKEN より先に使う", () => {
+  if (process.platform === "win32") return;
+  const record = path.join(tmp("rec"), "git.log");
+  const bin = fakeGitBin({ record });
+  const base = withoutGitConfig({ ...process.env, PATH: `${bin}${path.delimiter}${process.env.PATH}`, GIT_TERMINAL_PROMPT: "1" });
+  for (const k of ["CHECKOUT_TOKEN", "GITHUB_TOKEN"]) delete base[k];
   const plain = gitRunner(base)(["ls-remote", "x"]);
   assert.match(plain, /PROMPT=0/);
-  assert.ok(!plain.includes("extraheader"));
-  const both = gitRunner({ ...base, CHECKOUT_TOKEN: "checkout-secret", GITHUB_TOKEN: "github-secret" })(["ls-remote", "x"]);
-  const header = both.split("\n").find((l) => l.includes("extraheader"));
-  const encoded = header.split("basic ")[1];
-  assert.equal(Buffer.from(encoded, "base64").toString(), "x-access-token:checkout-secret");
-  assert.ok(!both.includes("checkout-secret") && !both.includes("github-secret"), "トークンが平文で引数に出ている");
-  const withCwd = gitRunner(base)(["status"], { cwd: bin });
-  assert.match(withCwd, /PROMPT=0/);
+  assert.match(fs.readFileSync(record, "utf8"), /COUNT=$/m, "トークンが無ければ設定を足さない");
+  fs.rmSync(record);
+
+  const both = gitRunner({ ...base, CHECKOUT_TOKEN: TOKEN, GITHUB_TOKEN: "ghs_GITHUB-secret-value" })(["ls-remote", "https://github.com/example/x.git"]);
+  const rec = fs.readFileSync(record, "utf8");
+  const args = rec.split("\n").filter((l) => l.startsWith("ARG="));
+  assert.deepEqual(args, ["ARG=ls-remote", "ARG=https://github.com/example/x.git"], "引数は渡したものだけ");
+  assert.deepEqual(leaks(args.join("\n")), [], "トークンが引数に出ている");
+  assert.deepEqual(leaks(args.join("\n"), "ghs_GITHUB-secret-value"), []);
+  assert.ok(!args.join("\n").includes("extraheader"));
+  assert.match(rec, /ENV PROMPT=0 COUNT=1/);
+  assert.match(rec, /ENV KEY_0=http\.https:\/\/github\.com\/\.extraheader/);
+  assert.ok(rec.includes(`ENV VALUE_0=AUTHORIZATION: basic ${b64(`x-access-token:${TOKEN}`)}`), "ヘッダーが環境の GIT_CONFIG_VALUE_0 に無い（CHECKOUT_TOKEN を先に使う）");
+  assert.deepEqual(leaks(both), [], "git の出力（引数）にトークンが出ている");
+  fs.rmSync(record);
+
+  // 呼び出し側の環境と混ぜても、GIT_TERMINAL_PROMPT=0 とヘッダーは消えない。呼び出し側の GIT_CONFIG_* は残し、その後ろに足す
+  const merged = gitRunner({ ...base, CHECKOUT_TOKEN: TOKEN, GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: "core.quotepath", GIT_CONFIG_VALUE_0: "false" })(["status"], {
+    cwd: bin,
+    env: { GIT_TERMINAL_PROMPT: "1", GIT_CONFIG_COUNT: "0" },
+  });
+  assert.match(merged, /PROMPT=0/);
+  const rec2 = fs.readFileSync(record, "utf8");
+  assert.match(rec2, /ENV PROMPT=0 COUNT=1/);
+  assert.match(rec2, /ENV KEY_0=http\.https:\/\/github\.com\/\.extraheader/, "呼び出し側の GIT_CONFIG_COUNT=0 で上書きしても、ヘッダーは入る");
+  fs.rmSync(record);
+  gitRunner({ ...base, CHECKOUT_TOKEN: TOKEN, GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: "core.quotepath", GIT_CONFIG_VALUE_0: "false" })(["status"]);
+  const rec3 = fs.readFileSync(record, "utf8");
+  assert.match(rec3, /ENV PROMPT=0 COUNT=2/);
+  assert.match(rec3, /ENV KEY_0=core\.quotepath/);
+  assert.match(rec3, /ENV KEY_1=http\.https:\/\/github\.com\/\.extraheader/);
   assert.equal(process.env.GIT_TERMINAL_PROMPT, envBefore, "process.env を書き換えている");
+});
+
+scenario("gitRunner：失敗したときの例外は、サブコマンド・URL・終了コード・stderr だけ（コマンドラインも環境も入れず、stderr のトークンは伏せる）", () => {
+  if (process.platform === "win32") return;
+  const record = path.join(tmp("rec"), "git.log");
+  const bin = fakeGitBin({ record, fail: true });
+  const env = withoutGitConfig({ ...process.env, PATH: `${bin}${path.delimiter}${process.env.PATH}`, CHECKOUT_TOKEN: TOKEN });
+  let err;
+  try {
+    gitRunner(env)(["clone", "--quiet", "--depth", "1", "--branch", "main", "https://github.com/example/private.git", path.join(bin, "out")]);
+  } catch (e) {
+    err = e;
+  }
+  assert.ok(err, "失敗が投げられていない");
+  assert.match(err.message, /^git clone が失敗した（https:\/\/github\.com\/example\/private\.git、終了コード 128）: fatal: unable to access: AUTHORIZATION: basic \*\*\* \(\*\*\*\)$/);
+  assert.deepEqual(leaks(`${err.message}\n${err.stack}\n${err.stderr}\n${JSON.stringify(err)}`), [], "例外にトークンが出ている");
+  assert.ok(!err.message.includes("--depth") && !err.stack.includes("--depth"), "コマンドラインが入っている");
+  assert.ok(!("cause" in err), "元の例外（コマンドラインつき）を持たない");
+  // git が無い
+  const none = tmp("empty-bin");
+  assert.throws(() => gitRunner({ ...process.env, PATH: none })(["--version"]), /git が見つからない/);
+});
+
+scenario("トークンを付けた run（コマンド）と checkout-platforms.mjs が git で失敗しても、標準出力・標準エラーにトークンが出ない（平文も base64 も）", () => {
+  if (process.platform === "win32") return;
+  const record = path.join(tmp("rec"), "git.log");
+  const bin = fakeGitBin({ record, fail: true });
+  const cfgDir = tmp("cfg");
+  const cfg = path.join(cfgDir, "platforms.json");
+  fs.writeFileSync(cfg, JSON.stringify({ fileKey: "SampleFileKey000000000", platforms: [{ id: "web", name: "Web", repo: "example/private-ds", figmaConfig: "figma.config.json", codeCheck: "typescript" }] }));
+  // The child's Figma REST: nothing published (no network).
+  const stub = path.join(cfgDir, "no-network.mjs");
+  fs.writeFileSync(stub, 'globalThis.fetch = async (url) => String(url).startsWith("https://api.figma.com/") ? new Response(JSON.stringify({ meta: { component_sets: [], components: [] } }), { headers: { "content-type": "application/json" } }) : Promise.reject(new Error(`通信しない: ${url}`));\n');
+  const env = childEnv({ PATH: `${bin}${path.delimiter}${process.env.PATH}`, DS_SYNC_CONFIG: cfg, DS_SYNC_STATE_DIR: tmp("state"), FIGMA_TOKEN: "figd_fake", CHECKOUT_TOKEN: TOKEN });
+  const run = spawnSync(process.execPath, ["--import", pathToFileURL(stub).href, path.join(sync, "ds-sync.mjs"), "run"], { encoding: "utf8", env });
+  assert.equal(run.status, 1, run.stdout + run.stderr);
+  assert.match(run.stderr, /git clone が失敗した（https:\/\/github\.com\/example\/private-ds\.git、終了コード 128）/);
+  assert.deepEqual(leaks(run.stdout + run.stderr), [], `run の出力にトークンが出ている:\n${run.stderr}`);
+  const out = spawnSync(process.execPath, [path.join(sync, "scripts", "checkout-platforms.mjs")], { encoding: "utf8", env });
+  assert.equal(out.status, 1, out.stdout + out.stderr);
+  assert.match(out.stderr, /::error::git clone が失敗した/);
+  assert.deepEqual(leaks(out.stdout + out.stderr), [], `checkout-platforms の出力にトークンが出ている:\n${out.stderr}`);
+  // 偽の git が受け取ったもの：引数にトークンは無く、環境の GIT_CONFIG_VALUE_0 にある
+  const rec = fs.readFileSync(record, "utf8");
+  const args = rec.split("\n").filter((l) => l.startsWith("ARG="));
+  assert.ok(args.includes("ARG=clone") && args.includes("ARG=ls-remote"), rec);
+  assert.deepEqual(leaks(args.join("\n")), [], "git の引数にトークンがある");
+  const values = rec.split("\n").filter((l) => l.startsWith("ENV VALUE_0="));
+  assert.ok(values.length >= 2 && values.every((l) => l === `ENV VALUE_0=AUTHORIZATION: basic ${b64(`x-access-token:${TOKEN}`)}`), rec);
+});
+
+scenario("本物の git でも：取ってくる先をローカルの bare リポジトリ（main が無い）に向けて clone を失敗させ、出力にトークンが出ない", () => {
+  if (process.platform === "win32" || spawnSync("git", ["--version"]).status !== 0) return;
+  const home = tmp("realgit");
+  const bare = path.join(home, "remote", "example", "private-ds.git");
+  fs.mkdirSync(bare, { recursive: true });
+  assert.equal(spawnSync("git", ["init", "--quiet", "--bare", bare]).status, 0);
+  // https://github.com/ → file://<home>/remote/ (no network): a git setting of this test only
+  const gitconfig = path.join(home, "gitconfig");
+  fs.writeFileSync(gitconfig, `[url "${pathToFileURL(path.join(home, "remote")).href}/"]\n\tinsteadOf = https://github.com/\n`);
+  const cfg = path.join(home, "platforms.json");
+  fs.writeFileSync(cfg, JSON.stringify({ fileKey: "SampleFileKey000000000", platforms: [{ id: "web", name: "Web", repo: "example/private-ds", figmaConfig: "figma.config.json", codeCheck: "typescript" }] }));
+  const env = { ...childEnv({ DS_SYNC_CONFIG: cfg, CHECKOUT_TOKEN: TOKEN }), GIT_CONFIG_GLOBAL: gitconfig };
+  const out = spawnSync(process.execPath, [path.join(sync, "scripts", "checkout-platforms.mjs")], { encoding: "utf8", env });
+  assert.equal(out.status, 1, out.stdout + out.stderr);
+  assert.match(out.stderr, /::error::git clone が失敗した（https:\/\/github\.com\/example\/private-ds\.git、終了コード 128）/);
+  assert.deepEqual(leaks(out.stdout + out.stderr), [], out.stderr);
 });
 
 scenario("取り直しの判定：追跡していないファイル（npm ci の node_modules など）だけなら取り直さない", () => {

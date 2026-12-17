@@ -6,11 +6,105 @@ import fs from "node:fs";
 import path from "node:path";
 import { hasDir } from "./config.mjs";
 
-/** git with the token for private repositories (CHECKOUT_TOKEN or GITHUB_TOKEN), if any. */
+/** The oldest git that reads settings from the environment (GIT_CONFIG_COUNT / GIT_CONFIG_KEY_n / GIT_CONFIG_VALUE_n). */
+export const MIN_GIT = [2, 31];
+/** "git version 2.43.0 (Apple Git-146)" → [2, 43], or null. */
+export function parseGitVersion(text) {
+  const m = String(text ?? "").match(/(\d+)\.(\d+)/);
+  return m ? [Number(m[1]), Number(m[2])] : null;
+}
+export const gitIsRecentEnough = (v) => !!v && (v[0] > MIN_GIT[0] || (v[0] === MIN_GIT[0] && v[1] >= MIN_GIT[1]));
+
+/** The token git uses for github.com (CHECKOUT_TOKEN, else GITHUB_TOKEN), or "". */
+const checkoutToken = (env) => env.CHECKOUT_TOKEN || env.GITHUB_TOKEN || "";
+
+/**
+ * The values that must never be printed: the token, and the forms it takes on the way to git
+ * (base64 of "x-access-token:<token>", which is the header, and base64 of the token alone).
+ */
+export function secretForms(env = process.env) {
+  const token = checkoutToken(env);
+  if (!token) return [];
+  const b64 = (s) => Buffer.from(s).toString("base64");
+  const forms = [b64(`x-access-token:${token}`), b64(token)];
+  return [...new Set([...forms, ...forms.map((f) => f.replace(/=+$/, "")), token])].filter((s) => s.length >= 4);
+}
+
+/** `text` with every secret form replaced (longest first, so the header goes before the token inside it). */
+export function redact(text, secrets) {
+  let out = String(text ?? "");
+  for (const s of [...secrets].sort((a, b) => b.length - a.length)) out = out.replaceAll(s, "***");
+  return out;
+}
+
+/**
+ * The environment git runs with: the caller's, then GIT_TERMINAL_PROMPT=0 (never wait for a
+ * password) and, with a token, the header for https://github.com/ as a setting given through the
+ * environment (GIT_CONFIG_COUNT, git 2.31 or later). The header is never an argument (an argument is
+ * visible to `ps` and ends up in the message of a failed command). Settings the caller already gives
+ * through GIT_CONFIG_COUNT are kept: the header is added after them.
+ */
+export function gitEnv(env = process.env, extra = {}) {
+  const merged = { ...env, ...extra, GIT_TERMINAL_PROMPT: "0" };
+  const token = checkoutToken(env);
+  if (!token) return merged;
+  const n = Math.max(0, Number.parseInt(merged.GIT_CONFIG_COUNT ?? "0", 10) || 0);
+  merged[`GIT_CONFIG_KEY_${n}`] = "http.https://github.com/.extraheader";
+  merged[`GIT_CONFIG_VALUE_${n}`] = `AUTHORIZATION: basic ${Buffer.from(`x-access-token:${token}`).toString("base64")}`;
+  merged.GIT_CONFIG_COUNT = String(n + 1);
+  return merged;
+}
+
+/** The git subcommand of an argument list (after -C <dir> / -c <setting> and other options). */
+function subcommandOf(args) {
+  for (let i = 0; i < args.length; i++) {
+    if (args[i] === "-C" || args[i] === "-c") i++;
+    else if (!String(args[i]).startsWith("-")) return String(args[i]);
+  }
+  return "?";
+}
+
+/** The remote of an argument list (a URL), without any user name or password in it. */
+function remoteOf(args) {
+  const url = args.find((a) => /^[a-z][\w+.-]*:\/\//i.test(String(a)));
+  return url ? String(url).replace(/\/\/[^/@]*@/, "//") : null;
+}
+
+/**
+ * An error of a git command, rewritten so it holds neither the command line nor the environment:
+ * the subcommand, the remote (URL), the exit code and git's stderr (with the token's forms hidden).
+ * execFileSync's own error has the whole command line in its message and stack.
+ */
+export function gitError(e, args, secrets = []) {
+  const sub = subcommandOf(args);
+  const url = remoteOf(args);
+  const stderr = redact(String(e?.stderr ?? "").trim(), secrets).slice(0, 2000);
+  const code = e?.code === "ENOENT" ? null : (e?.status ?? e?.signal ?? e?.code ?? "?");
+  const message =
+    e?.code === "ENOENT"
+      ? "git が見つからない（git を入れ、PATH を確かめる）"
+      : `git ${sub} が失敗した（${url ? `${url}、` : ""}終了コード ${code}）${stderr ? `: ${stderr}` : ""}`;
+  const err = new Error(message);
+  err.name = "GitError";
+  Object.assign(err, { git: sub, remote: url, status: e?.status ?? null, stderr });
+  return err;
+}
+
+/**
+ * git with the token for private repositories (CHECKOUT_TOKEN or GITHUB_TOKEN), if any: the token
+ * goes to git through the environment (gitEnv), and a failure is thrown as gitError (no command
+ * line, no environment, no token). Every git that may use the token goes through this: checkout,
+ * run, doctor (ls-remote) and scripts/checkout-platforms.mjs.
+ */
 export function gitRunner(env = process.env) {
-  const token = env.CHECKOUT_TOKEN || env.GITHUB_TOKEN || "";
-  const auth = token ? ["-c", `http.extraheader=AUTHORIZATION: basic ${Buffer.from(`x-access-token:${token}`).toString("base64")}`] : [];
-  return (a, opts = {}) => execFileSync("git", [...auth, ...a], { stdio: ["ignore", "pipe", "pipe"], encoding: "utf8", env: { ...env, GIT_TERMINAL_PROMPT: "0" }, ...opts });
+  const secrets = secretForms(env);
+  return (a, { env: extra, ...opts } = {}) => {
+    try {
+      return execFileSync("git", a, { stdio: ["ignore", "pipe", "pipe"], encoding: "utf8", ...opts, env: gitEnv(env, extra) });
+    } catch (e) {
+      throw gitError(e, a, secrets);
+    }
+  };
 }
 
 export const repoUrl = (p) => `https://github.com/${p.repo}.git`;

@@ -12,7 +12,7 @@
 //   --install               取ったリポジトリに package-lock.json があれば npm ci する（TypeScript の型を読むため）
 //
 // 出力：標準出力の最後の行に "--repo <id>=<dir> ..."（ds-sync.mjs にそのまま渡せる。既定の場所なら省いてもよい）。
-//       取ってきたリポジトリの一覧は標準エラーに出す（CI の補足は README の 15）。
+//       取ってきたリポジトリの一覧は標準エラーに出す（CI の補足は配布元の README の 15）。
 // 認証：CHECKOUT_TOKEN（他の private リポジトリを読めるトークン。環境変数か、set-tokens.sh で保存したファイル・キーチェーン）か
 //       GITHUB_TOKEN。無ければ git の設定（手元の認証）のまま。
 import fs from "node:fs";
@@ -35,12 +35,19 @@ const opt = (name) => {
   return i === -1 ? undefined : args[i + 1];
 };
 const outDir = path.resolve(opt("out") ? expandHome(opt("out")) : platformsDirOf());
-const done = checkoutPlatforms(fetchable(config, { onlyKind: opt("codecheck") }), {
-  outDir,
-  install: args.includes("--install"),
-  pairBranch: opt("pair-branch") || "",
-  log: (line) => console.error(line),
-});
+let done;
+try {
+  done = checkoutPlatforms(fetchable(config, { onlyKind: opt("codecheck") }), {
+    outDir,
+    install: args.includes("--install"),
+    pairBranch: opt("pair-branch") || "",
+    log: (line) => console.error(line),
+  });
+} catch (e) {
+  // The message of a git failure holds no command line and no token (lib/checkout.mjs gitError).
+  console.error(`::error::${e.message}`);
+  process.exit(1);
+}
 const line = done.map((d) => `--repo ${d.id}=${path.relative(process.cwd(), d.dir) || "."}`).join(" ");
 if (process.env.GITHUB_OUTPUT) fs.appendFileSync(process.env.GITHUB_OUTPUT, `repo_args=${line}\n`);
 if (done.length) {
