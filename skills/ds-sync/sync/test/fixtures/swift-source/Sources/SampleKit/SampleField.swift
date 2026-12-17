@@ -42,9 +42,31 @@ enum SampleSize: String {
     case small, medium, large
 }
 
-// A private stored property makes the memberwise init private
+// A private stored property without an initial value makes the memberwise init private
 struct SampleSecret: View {
     var title: String
-    private var hidden = 0
+    private var hidden: Int
+    var body: some View { Text(title) }
+}
+
+// A private property wrapper with an initial value is left out of the memberwise init
+// and does not lower its access level
+struct SampleStateView: View {
+    let title: String
+    @State private var on = false
+    var body: some View { Text(title) }
+}
+
+// An initialized private var: whether it lowers the memberwise init depends on the Swift version
+struct SampleInitializedPrivate: View {
+    let title: String
+    private var count = 0
+    var body: some View { Text(title) }
+}
+
+// An initialized private let: the same
+struct SampleInitializedPrivateLet: View {
+    let title: String
+    private let id = 1
     var body: some View { Text(title) }
 }

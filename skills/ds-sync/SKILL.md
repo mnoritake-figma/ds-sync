@@ -175,8 +175,8 @@ description: Figma のライブラリの部品・Code Connect のテンプレー
    足りなければ入れ方を伝える。
    依存を入れる：`npm ci --prefix <skill>/sync --ignore-scripts`（エージェントが実行してよい）。
 2. **作業フォルダ**：
-   `mkdir -p "${DS_SYNC_HOME:-$HOME/ds-sync}" && cp -n <skill>/sync/platforms.example.json "${DS_SYNC_HOME:-$HOME/ds-sync}/platforms.json"`
-   （エージェントが実行してよい。`cp -n` なので、既にある platforms.json は上書きしない。別の場所にしたいと言われたら、
+   `mkdir -p "${DS_SYNC_HOME:-$HOME/ds-sync}" && { [ -e "${DS_SYNC_HOME:-$HOME/ds-sync}/platforms.json" ] || cp <skill>/sync/platforms.example.json "${DS_SYNC_HOME:-$HOME/ds-sync}/platforms.json"; }`
+   （エージェントが実行してよい。既にある platforms.json は上書きしない。別の場所にしたいと言われたら、
    その場所を絶対パスか `~` で始まるパスで `DS_SYNC_HOME` として実行環境に入れてもらう。相対パスは doctor が要対応にする）。
 3. **platforms.json を書く**：人に聞いて、エージェントが書く（秘密ではない値だけ）。まとめて聞ける質問の道具があれば使う。
    - Figma のライブラリのファイルの URL → `https://www.figma.com/design/<fileKey>/…` から `fileKey` を取り出し、

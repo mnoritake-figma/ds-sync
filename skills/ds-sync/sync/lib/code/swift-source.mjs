@@ -29,7 +29,10 @@
 // a closure …) accepts any value (null), as the TypeScript reader does. `#if` / `#elseif` / `#else`
 // are read as if every branch were there: an init in any branch is a candidate, so a template that
 // can call one of them is not reported; stored properties inside `#if` make the memberwise init
-// unreadable (unresolved when it would count).
+// unreadable (unresolved when it would count). A private / fileprivate property wrapper with an
+// initial value does not take part in the memberwise init; when only initialized private /
+// fileprivate properties would lower its access level (that depends on the Swift version), it is
+// unresolved.
 import fs from "node:fs";
 import path from "node:path";
 import { createRequire } from "node:module";
@@ -433,11 +436,23 @@ function initsOf(mod, t, minimum, depth = 0) {
   const stored = decls.flatMap((d) => d.stored).filter((p) => !p.computed && !p.statics);
   if (kind === "struct" && !own.length) {
     // Memberwise init: private if a stored property is private, fileprivate if one is, else internal.
-    const lowest = Math.min(LEVEL.internal, ...stored.map((p) => p.access ?? LEVEL.internal));
+    // A private / fileprivate property wrapper with an initial value (`@State private var on = false`)
+    // is left out of the memberwise init and does not lower its access level.
+    const hiddenWrapper = (p) => p.wrapper && p.hasValue && (p.access ?? LEVEL.internal) < LEVEL.internal;
+    const counted = stored.filter((p) => !hiddenWrapper(p));
+    const levelOf = (props) => Math.min(LEVEL.internal, ...props.map((p) => p.access ?? LEVEL.internal));
+    const lowest = levelOf(counted);
+    // Whether an initialized private / fileprivate property (`private var x = 0`, `private let id = 1`)
+    // lowers the access level depends on the Swift version, so when only such properties lower it,
+    // the init is not judged (it would be a false "no init" otherwise).
+    const certain = levelOf(counted.filter((p) => !p.hasValue));
+    if (Math.min(certain, access) >= minimum && Math.min(lowest, access) < minimum) {
+      return { unresolved: "初期値のある private / fileprivate の保存プロパティがあり、memberwise init の公開範囲が Swift の版によって変わる" };
+    }
     const level = Math.min(lowest, access);
     if (level >= minimum) {
       if (stored.some((p) => p.conditional)) return { unresolved: "保存プロパティが #if の中にあり、memberwise init の引数を決められない" };
-      const params = stored.filter((p) => !(p.isLet && p.hasValue) && !(p.wrapper && !p.hasValue && p.wrapper.args));
+      const params = counted.filter((p) => !(p.isLet && p.hasValue) && !(p.wrapper && !p.hasValue && p.wrapper.args));
       out.push({
         labels: params.map((p) => p.name),
         defaults: params.map((p) => p.hasValue || p.lazy || (!p.isLet && p.optional) || (p.wrapper && DEFAULT_WRAPPERS.has(p.wrapper.name))),

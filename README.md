@@ -309,7 +309,7 @@ node <skill>/sync/ds-sync.mjs run（作業フォルダ DS_SYNC_HOME の platform
 
 終了コード：0 = 正常（`check`・`run` はずれがあっても 0）、1 = `pr-check`・`parse-check`・`run --fail-on-new-drift` の不一致、または実行中の失敗（通信・clone など）、2 = 設定・環境の誤り。2 になるのは次のとき：
 
-- platforms.json が無い・ひな形のまま、依存が無い
+- platforms.json が無い・ひな形のまま・必須の項目が無い・`codeCheck` が `typescript` か `swift-source` でない、依存が無い
 - `run` で FIGMA_TOKEN が無い・読めない（トークンのファイルを読めない、など）
 - `run` で、同じ作業フォルダの別の run が動いている（ロック `$DS_SYNC_HOME/.run.lock` がある。[9.1](#91-実行のしかた)）、またはロックを取れなかった
 - `notion-setup` の頼み方の誤り（`--parent` が無い・読めない、既に設定済み、NOTION_TOKEN が無い）。stack trace は出さず、理由と直し方だけを出す
@@ -715,9 +715,9 @@ REST API 用のプランアクセストークンは Code Connect の書き込み
 
 3. 作業フォルダを作り、設定のひな形を置く（既定の場所なら次のとおり。別の場所にするなら、そのパスを環境変数 `DS_SYNC_HOME` に入れる）：
    ```sh
-   mkdir -p ~/ds-sync && cp -n <skill>/sync/platforms.example.json ~/ds-sync/platforms.json
+   mkdir -p ~/ds-sync && [ -e ~/ds-sync/platforms.json ] || cp <skill>/sync/platforms.example.json ~/ds-sync/platforms.json
    ```
-   （`cp -n` は、既にある platforms.json を上書きしない）
+   （既に platforms.json があればコピーしない）
 4. `~/ds-sync/platforms.json` を書く（[4.1](#41-platformsjson設定の中心)）：Figma の `fileKey`・`fileUrl`、照合から外すページ（`skipPages`）、プラットフォームごとの `id`・`name`・`repo`・`figmaConfig`・`allowlist`・`codeCheck`（React・RN は `typescript`、SwiftUI は `swift-source`。アプリの中の部品で public でない init を読むなら `minimumAccessLevel` も）。使わないプラットフォームは消す。各リポジトリは `run` が `~/ds-sync/.platforms/<id>` に GitHub の main を取ってくる。手元に clone してあるものを使うなら、そのプラットフォームに `"dir"`（絶対パスか、作業フォルダからの相対パス）を書く。
 5. `PROJECT.md` を作業フォルダにコピーし、決めた値（対象・照合の間隔・結果の出し先・トークン）を書く（任意）。
 
@@ -934,6 +934,7 @@ LLM による第 2 段階の見直しは、配布物には入っていません�
 - マクロ：マクロの付いた型、本体にマクロのある型（init を足すことがあるため）
 - 別のモジュールの型・親クラス：別のモジュールのクラスを継承したクラス（受け継ぐ init が分からない）、別のモジュールの型を指す typealias。引数の型が別のモジュールの型なら、その引数は「値は問わない」として読む
 - extension しか無い型（宣言が別のモジュールにある）
+- 初期値のある `private`・`fileprivate` の保存プロパティ（`private var count = 0`・`private let id = 1`）だけが memberwise init の公開範囲を狭める場合（狭めるかどうかが Swift の版で変わる）。初期値のある `private` なプロパティラッパー（`@State private var on = false`）は、memberwise init に入らず公開範囲も狭めないものとして読む
 - `#if` の中の保存プロパティ（memberwise init を組み立てられない）。`#if` の中の init は、どの枝のものも候補にする（どれかで呼べれば一致）
 - tree-sitter が構文として読めない部分
 
