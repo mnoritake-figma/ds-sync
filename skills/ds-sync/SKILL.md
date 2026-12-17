@@ -49,9 +49,10 @@ description: Figma のライブラリの部品・Code Connect のテンプレー
 
 ## 前提
 
-- macOS で動かす（毎回同じ Mac で動かす想定。作業フォルダの state がそこに残る）。
-- Node.js 20 以上と git（2.31 以上）。Swift のコードは既定（`codeCheck: "swift-source"`）ではソースを直接読むので、Xcode も symbol graph も要らない。
-  `swift-symbolgraph` にした場合だけ、Xcode と jq が要る（symbol graph を作るスクリプトが使う）。
+- macOS を想定する。Linux でも動く（トークンをキーチェーンに保存することだけができない。ファイルか環境変数を使う）。
+  毎回同じマシンで動かす（作業フォルダの state がそこに残る）。
+- Node.js 20 以上と git（2.31 以上）。Swift のコードはビルドせずにソースを直接読む（`codeCheck: "swift-source"`）ので、
+  Swift のツールチェーンは要らない。
 - 依存がスキルのフォルダに入っている：`npm ci --prefix <skill>/sync --ignore-scripts`
   （入っていなければ実行してよい。スキルを更新してフォルダが入れ替わったときも入れ直す）。
 - 作業フォルダに `platforms.json` がある。無ければ「C. 初回セットアップ」（定期の照合なら、要対応を報告して止まる）。
@@ -61,9 +62,6 @@ description: Figma のライブラリの部品・Code Connect のテンプレー
 - 照合するプラットフォームのリポジトリは、`run` が `.platforms/<id>` に取ってくる（GitHub の main。前回の
   取得分と commit が同じなら取り直さない）。手元に clone してあるものを使うなら、`platforms.json` の `dir`
   （絶対パスか、作業フォルダからの相対パス）か、コマンドの `--repo <id>=<dir>` で渡す。
-- `codeCheck` が `swift-symbolgraph` の場合だけ：Swift のコードは、Swift のリポジトリに commit された symbol graph から読む。Swift の部品の公開 API を
-  変えたときは、Swift のリポジトリで symbol graph を作るスクリプトを実行して作り直してから照合する
-  （作り直したファイルの commit は人の許可を得てから）。定期の照合では作り直さず、commit 済みのものを使う。
 - 上の条件がそろっているかは `node <skill>/sync/ds-sync.mjs doctor` で確かめられる（`--offline` で通信の確認を飛ばす）。
 - 詳しい仕様は、このスキルの配布元のリポジトリ（https://github.com/mnoritake-figma/ds-sync）の `README.md`。判定の種類は「判定のルール」、
   許容リストは「許容リスト」、Notion の列は「Notion に作るデータ項目」の章。
@@ -132,8 +130,8 @@ description: Figma のライブラリの部品・Code Connect のテンプレー
   `node <skill>/sync/ds-sync.mjs pr-check --platform <id> --dir <dir>`
   - 基準は作業フォルダの `state/`（前回の照合の結果）。読むだけで書き換えない。
   - 終了コード 1 は「増えたずれがある」。出力に増えたものが並ぶ。
-- テンプレートの構文と、公開される内容の一致：プラットフォームのリポジトリで `npx figma connect parse` の
-  結果を保存し、`node <skill>/sync/ds-sync.mjs parse-check --platform <id> --dir <dir> --parsed <file>`。
+- テンプレートの構文と、公開される内容の一致：プラットフォームのリポジトリで `npx figma connect parse`
+  （SwiftUI は `node scripts/swift-code-connect.cjs connect parse`）の結果を保存し、`node <skill>/sync/ds-sync.mjs parse-check --platform <id> --dir <dir> --parsed <file>`。
 
 ### 4. 結果を読み、直す場所を決める
 
@@ -170,15 +168,16 @@ description: Figma のライブラリの部品・Code Connect のテンプレー
   許可を取ってから。
 - 直したら手順 3 を繰り返し、そのずれが消えたこと、新しいずれが増えていないことを確かめる。
   main に入れる前は `pr-check` で、前回の照合より増えていないことを確かめる。
-- テンプレートを Figma に公開する（`npx figma connect publish`）のは、人の許可を得てから。
+- テンプレートを Figma に公開する（`npx figma connect publish`。SwiftUI は `node scripts/swift-code-connect.cjs connect publish`）のは、
+  人の許可を得てから。
 
 ## C. 初回セットアップ
 
 まだ何も設定していない人を、`doctor` が通って初回の照合が終わるところまで案内する。人とやり取りしながら進める
 （定期の照合として起動されたときはここに入らない）。各段で、エージェントが実行してよいものと、人に頼むものを分ける。
 
-1. **前提と依存**：macOS か、Node.js 20 以上と git（2.31 以上）があるかを確かめる（`node --version`・`git --version`）。
-   Swift のプラットフォームを `swift-symbolgraph` で照合するなら Xcode と jq も（`xcode-select -p`・`jq --version`。既定の `swift-source` なら要らない）。足りなければ入れ方を伝える。
+1. **前提と依存**：Node.js 20 以上と git（2.31 以上）があるかを確かめる（`node --version`・`git --version`）。
+   足りなければ入れ方を伝える。macOS 以外なら、トークンはファイルか環境変数に置く（キーチェーンは使えない）ことを伝える。
    依存を入れる：`npm ci --prefix <skill>/sync --ignore-scripts`（エージェントが実行してよい）。
 2. **作業フォルダ**：
    `mkdir -p "${DS_SYNC_HOME:-$HOME/ds-sync}" && cp -n <skill>/sync/platforms.example.json "${DS_SYNC_HOME:-$HOME/ds-sync}/platforms.json"`
@@ -189,7 +188,8 @@ description: Figma のライブラリの部品・Code Connect のテンプレー
      `fileUrl` は `https://www.figma.com/design/<fileKey>`。照合から外すページ（既定 `["Icons"]`）。
    - プラットフォームごとに：GitHub のリポジトリ（`owner/name`）、表示名（Notion の列名になる）、コードの読み方
      （React・React Native は `typescript`、SwiftUI は `swift-source`）、`figma.config.json` の場所、
-     許容リストの場所（既定 `ds-sync.allow.json`）。Swift を `swift-symbolgraph` で読むときだけ symbol graph の場所（`api/<Module>.symbols.json`）。
+     許容リストの場所（既定 `ds-sync.allow.json`）。SwiftUI でアプリの中の部品（public でない init）を読むなら
+     `minimumAccessLevel`（例 `internal`）。
      手元に clone してあるものを使うなら `dir`。使わないプラットフォームはひな形から消す。
    - `<…>` が残っていないことを確かめる（残っていると ds-sync は止まる）。
 4. **各リポジトリを確かめる**：`node <skill>/sync/ds-sync.mjs doctor --offline` で、手元にあるリポジトリのファイルが
@@ -201,9 +201,10 @@ description: Figma のライブラリの部品・Code Connect のテンプレー
    - テンプレートが「パーサーを使わない形式」（`figma.code` を返す JavaScript／TypeScript）か。
    - 先頭のコメントの `source=` が `https://github.com/<platforms.json の repo>/blob/<ブランチ>/<パス>` の形か
      （違うとコード側を照合しない）。`figma.config.json` の `include` にテンプレートが入っているか。
-   - 許容リストがあるか（無ければ `<skill>/templates/allowlist.json` をコピーする案を出す）。Swift を `swift-symbolgraph` で読むなら symbol graph が
-     commit されているか（無ければ `<skill>/templates/swift/scripts/` の `symbol-graph.sh` と `swift-code-connect.cjs` を
-     そのリポジトリの `scripts/` に写し、Mac で `scripts/symbol-graph.sh <Module>` を実行して作る案を出す）。
+   - 許容リストがあるか（無ければ `<skill>/templates/allowlist.json` をコピーする案を出す）。
+   - SwiftUI のリポジトリなら、Code Connect の parse・publish の入り口 `scripts/swift-code-connect.cjs` があるか
+     （無ければ `<skill>/templates/swift/scripts/swift-code-connect.cjs` を写す案を出す）。ds-sync の照合のために
+     ビルドしたり作って commit したりするものは無い（Swift のソースを直接読む）。
    - 足りないものは、直し方と変更の案を示す。リポジトリへの commit・push・PR は人の許可を得てから。
 5. **トークン**：作り方を案内し、**人に自分のターミナルで** `bash <skill>/sync/scripts/set-tokens.sh` を
    実行してもらう（既定はファイル `~/.config/ds-sync/tokens.env` に保存。キーチェーンに保存したい人は `--store keychain`）。
@@ -229,15 +230,11 @@ description: Figma のライブラリの部品・Code Connect のテンプレー
    （その Mac にログインしたままにする）ことを伝える（ファイルなら要らない）。
    決めたこと（間隔、全部見る日、Notion を使うか）は、作業フォルダに `PROJECT.md`（配布元のひな形）を置いて書く案を出す。
 
-## 第 2 段階の見直し（任意・合否には使わない）
+## 第 2 段階の見直し（任意）
 
-A・B のどちらでも、ルールでは決められない点を参考として添えてよい。結果は「参考」と明記し、
-要対応の件数や合否に混ぜない。Notion の照合結果の列にも書かない。
-
-- 対応表の意味が合っているか（例：Figma の `Danger` をコードの `destructive` に対応させるのは自然か）。
-- 許容リストの理由が今も成り立っているか。`pending-figma` が長く残っていないか。
-- Figma の property 名とコードの props 名の付け方がそろっているか（次に直すときの提案として）。
-- コード例として、利用者がそのまま使えるか（不要な props を出していないか）。
+配布物では手順を定めていない。導入先が足す場合は、結果を「参考」と明記して合否に混ぜない：
+ルールの結果（要対応の件数・report・Notion の照合結果の列・終了コード）を上書きしない。
+勘所は配布元の README の「LLM による見直し（第 2 段階）を足す場合」。
 
 ## 報告の形
 
@@ -247,7 +244,7 @@ A・B のどちらでも、ルールでは決められない点を参考とし�
 |---|---|---|---|---|---|
 
 - 「内容」は照合の出力の文言を元にする。言い換えて意味を変えない。
-- 第 2 段階の見直しは、表の下に「参考」として分けて書く。
+- 導入先が第 2 段階の見直しを足している場合は、表の下に「参考」として分けて書く。
 - 実行したコマンド、照合した理由（または照合しなかった理由）、使った snapshot の取得日時、
   取り直したリポジトリ、Notion を更新したか、手元の確認では一時フォルダの state を使ったことを最後に添える。
 - トークンが無くて飛ばしたコマンドがあれば、そのことを書く（直し方は set-tokens.sh を人が実行すること）。

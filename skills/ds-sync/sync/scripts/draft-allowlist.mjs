@@ -25,7 +25,13 @@ import { buildManifest } from "../lib/templates.mjs";
 
 const args = process.argv.slice(2);
 const opt = (n, d) => (args.includes(`--${n}`) ? args[args.indexOf(`--${n}`) + 1] : d);
-const config = loadConfig();
+let config;
+try {
+  config = loadConfig();
+} catch (e) {
+  console.error(`::error::${e.message}`);
+  process.exit(2);
+}
 const snapshotFile = path.join(stateDirOf(), "figma-snapshot.json");
 if (!fs.existsSync(snapshotFile)) {
   console.error(`Figma のスナップショット（${snapshotFile}）がありません。先に node ${path.join(syncDir, "ds-sync.mjs")} snapshot（か run）を実行してください（DS_SYNC_STATE_DIR を使うなら同じ値を付けて）。`);

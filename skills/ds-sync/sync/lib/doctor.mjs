@@ -81,13 +81,13 @@ export async function doctor({ syncDir, args = [], env = process.env, offline = 
       gitText = gitRunner(env)(["--version"]).trim();
     } catch (e) {
       gitText = null;
-      add("ng", "git", e.message, { fix: "git（2.31 以上）を入れる（Mac なら xcode-select --install）" });
+      add("ng", "git", e.message, { fix: "git（2.31 以上）を入れる（Mac なら Homebrew の git など）" });
     }
   }
   if (gitText !== null) {
     const v = parseGitVersion(gitText);
     if (gitIsRecentEnough(v)) add("ok", "git", String(gitText).replace(/^git version /, "v"));
-    else add("ng", "git", `${gitText || "版を読めない"}（${MIN_GIT.join(".")} 以上が要る。トークンを引数ではなく環境変数で git に渡すため）`, { fix: `git を ${MIN_GIT.join(".")} 以上に更新する（Mac なら Xcode のコマンドラインツールか Homebrew の git）` });
+    else add("ng", "git", `${gitText || "版を読めない"}（${MIN_GIT.join(".")} 以上が要る。トークンを引数ではなく環境変数で git に渡すため）`, { fix: `git を ${MIN_GIT.join(".")} 以上に更新する（Mac なら Homebrew の git など）` });
   }
 
   // where things are: a relative DS_SYNC_* is read from the current directory, which differs between a
@@ -106,15 +106,18 @@ export async function doctor({ syncDir, args = [], env = process.env, offline = 
   try {
     config = loadConfig(env);
     const missing = [];
+    const unused = [];
     for (const p of config.platforms) {
       if (!p.figmaConfig) missing.push(`${p.id}: figmaConfig`);
-      if (p.codeCheck === "swift-symbolgraph" && !p.symbolGraph) missing.push(`${p.id}: symbolGraph`);
+      if ("symbolGraph" in p) unused.push(`${p.id}: symbolGraph`);
       if (p.codeCheck === "swift-source" && p.minimumAccessLevel && !["private", "fileprivate", "internal", "package", "public", "open"].includes(p.minimumAccessLevel)) missing.push(`${p.id}: minimumAccessLevel（Swift のアクセスレベル）`);
     }
     if (missing.length) add("ng", "platforms.json", `足りない項目: ${missing.join("、")}`, { fix: `${readme("4.1")} を見て書き足す` });
     else add("ok", "platforms.json", `${configPath(env)}（プラットフォーム ${config.platforms.length} 件: ${config.platforms.map((p) => p.id).join("・")}）`);
+    // symbolGraph: read by the Swift symbol graph reader, which is gone. It is ignored, so only noted.
+    if (unused.length) add("ng", "platforms.json の要らない項目", `${unused.join("、")}（Swift はソースを直接読むので使わない。書いてあっても無視する）`, { fix: "消してよい", required: false });
   } catch (e) {
-    add("ng", "platforms.json", e.message.split("\n").map((l) => l.trim()).filter(Boolean).join(" "), { fix: `${fs.existsSync(configPath(env)) ? "" : `${setupHint(env)} でひな形を置き、`}<…> を導入先の値にする（${readme("10.3")}）` });
+    add("ng", "platforms.json", e.message.split("\n").map((l) => l.trim()).filter(Boolean).join(" "), { fix: e.fix ?? `${fs.existsSync(configPath(env)) ? "" : `${setupHint(env)} でひな形を置き、`}<…> を導入先の値にする（${readme("10.3")}）` });
   }
 
   // dependencies
@@ -140,8 +143,7 @@ export async function doctor({ syncDir, args = [], env = process.env, offline = 
         const missing = [];
         const figmaConfig = p.figmaConfig ?? "figma.config.json";
         if (!fs.existsSync(path.join(dir, figmaConfig))) missing.push(figmaConfig);
-        if (p.codeCheck === "swift-symbolgraph" && p.symbolGraph && !fs.existsSync(path.join(dir, p.symbolGraph))) missing.push(p.symbolGraph);
-        if (missing.length) add("ng", name, `${dir} に ${missing.join("・")} が無い`, { fix: p.codeCheck === "swift-symbolgraph" ? `figma.config.json を置く。symbol graph は Mac で scripts/symbol-graph.sh（スキルの ${path.join(templatesDir, "swift", "scripts")} からそのリポジトリに写したもの）を実行して作り、commit する（${readme("10.4")}）。codeCheck を swift-source にすれば symbol graph は要らない` : `figma.config.json を置く（${readme("10.4")}）` });
+        if (missing.length) add("ng", name, `${dir} に ${missing.join("・")} が無い`, { fix: `figma.config.json を置く（${readme("10.4")}）` });
         else add("ok", name, `手元: ${dir}`);
         if (p.allowlist && !fs.existsSync(path.join(dir, p.allowlist)))
           add("ng", `許容リスト ${p.id}`, `${p.allowlist} が無い（空として照合する）`, { fix: `スキルの ${path.join(templatesDir, "allowlist.json")} をその場所にコピーする`, required: false });

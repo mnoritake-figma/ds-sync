@@ -8,7 +8,7 @@
 //   --out <dir>             取ってくる先（既定は $DS_SYNC_HOME/.platforms。ds-sync.mjs が --repo・dir を省いたときに読む場所）
 //   --pair-branch <branch>  そのリポジトリに同じ名前のブランチがあればそれを、無ければ main を取る
 //                           （ds-sync と各リポジトリを同時に変えるときの確認用）
-//   --codecheck <kind>      platforms.json の codeCheck がこの値のものだけを取る（例：swift-symbolgraph）
+//   --codecheck <kind>      platforms.json の codeCheck がこの値のものだけを取る（例：swift-source）
 //   --install               取ったリポジトリに package-lock.json があれば npm ci する（TypeScript の型を読むため）
 //
 // 出力：標準出力の最後の行に "--repo <id>=<dir> ..."（ds-sync.mjs にそのまま渡せる。既定の場所なら省いてもよい）。

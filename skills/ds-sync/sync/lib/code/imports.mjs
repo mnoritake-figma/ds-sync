@@ -6,10 +6,10 @@
 //     package.json types/main, figma.config.json importPaths, then TypeScript's module resolution
 //     with the repository's tsconfig, `paths` included), and each imported name must be an export
 //     of that module (TypeScript's checker, so `export * from` and re-exports count).
-//   SwiftUI: `import <Module>` must name the module of the symbol graph, a product or target of
-//     Package.swift (or a folder of Sources/, a target's default path), or an Apple framework.
-//     When nothing tells the repository's own module names (no symbol graph, no Package.swift, no
-//     Sources/), a module that is not an Apple framework is only noted (import_unresolved).
+//   SwiftUI: `import <Module>` must name a product or target of Package.swift (or a folder of
+//     Sources/, a target's default path), or an Apple framework. Nothing is built: the names are
+//     read from those files. When nothing tells the repository's own module names (no Package.swift,
+//     no Sources/), a module that is not an Apple framework is only noted (import_unresolved).
 import fs from "node:fs";
 import path from "node:path";
 import ts from "typescript";
@@ -138,23 +138,18 @@ export function checkTypeScriptImports(repoDir, templates) {
 // Modules every Apple platform has; a template may import them besides the package's own module.
 const APPLE = new Set(["SwiftUI", "Foundation", "UIKit", "AppKit", "Combine", "CoreGraphics", "CoreText", "CoreImage", "Observation", "Charts", "MapKit", "PhotosUI", "AVKit", "WebKit", "Swift"]);
 
-/** The modules a Swift template may import: the symbol graph's module, Package.swift's products and targets, Sources/'s folders, Apple's frameworks. */
-export function swiftModules(repoDir, platform) {
+/** The modules a Swift template may import: Package.swift's products and targets, Sources/'s folders, Apple's frameworks. */
+export function swiftModules(repoDir) {
   const names = new Set(APPLE);
   const sources = path.join(repoDir, "Sources");
   if (fs.existsSync(sources)) for (const e of fs.readdirSync(sources, { withFileTypes: true })) if (e.isDirectory()) names.add(e.name);
-  const graph = platform.symbolGraph ? path.join(repoDir, platform.symbolGraph) : null;
-  if (graph && fs.existsSync(graph)) {
-    const m = JSON.parse(fs.readFileSync(graph, "utf8")).module?.name;
-    if (m) names.add(m);
-  }
   const manifest = path.join(repoDir, "Package.swift");
   if (fs.existsSync(manifest)) for (const m of fs.readFileSync(manifest, "utf8").matchAll(/\.(?:library|target|executableTarget)\(\s*name:\s*"([^"]+)"/g)) names.add(m[1]);
   return names;
 }
 
-export function checkSwiftImports(repoDir, templates, platform) {
-  const known = swiftModules(repoDir, platform);
+export function checkSwiftImports(repoDir, templates) {
+  const known = swiftModules(repoDir);
   const ownKnown = [...known].some((m) => !APPLE.has(m));
   const out = {};
   for (const t of templates) {

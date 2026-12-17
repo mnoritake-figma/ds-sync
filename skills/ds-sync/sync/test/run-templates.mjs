@@ -742,13 +742,12 @@ await test("テンプレートの imports の名前とモジュールを、TypeS
   assert.match(describeIssue(issues(r, "6:2", "import_missing")[0]), /`Badgee` を、primitives が書き出していない/);
 });
 
-await test("Swift: import のモジュール名が、symbol graph のモジュール・Package.swift・Apple のフレームワークのどれかか", async () => {
+await test("Swift: import のモジュール名が、Package.swift の product・target か Apple のフレームワークか（Sources/ が無くても）", async () => {
   const { checkSwiftImports } = await import("../lib/code/imports.mjs");
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ds-swift-imports-"));
-  fs.mkdirSync(path.join(dir, "api"));
-  fs.copyFileSync(path.join(here, "fixtures", "SampleDS.symbols.json"), path.join(dir, "api", "SampleDS.symbols.json"));
+  fs.writeFileSync(path.join(dir, "Package.swift"), 'let package = Package(name: "Kit", products: [.library(name: "SampleDS", targets: ["SampleDSCore"])], targets: [.target(name: "SampleDSCore", path: "src")])\n');
   const t = (nodeId, imports) => ({ nodeId, run: { runs: [{ exported: { imports } }] } });
-  const out = checkSwiftImports(dir, [t("1", ["import SwiftUI", "import SampleDS"]), t("2", ["import SwiftUI", "import SampleDSS"])], { symbolGraph: "api/SampleDS.symbols.json" });
+  const out = checkSwiftImports(dir, [t("1", ["import SwiftUI", "import SampleDS", "import SampleDSCore"]), t("2", ["import SwiftUI", "import SampleDSS"])]);
   assert.deepEqual(Object.keys(out), ["2"]);
   assert.deepEqual(out["2"].problems, [{ statement: "import SampleDSS", module: "SampleDSS" }]);
 });

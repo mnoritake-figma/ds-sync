@@ -103,8 +103,7 @@ scenario("許容リストの案（draft-allowlist.mjs）: 作業フォルダの 
 
 scenario("スキルのフォルダだけで足りる：各リポジトリに置くもののひな形（許容リスト・Swift のスクリプト）はスキルの templates/ にある", () => {
   assert.equal(templatesDir, path.resolve(sync, "..", "templates"));
-  for (const f of ["allowlist.json", "swift/scripts/symbol-graph.sh", "swift/scripts/swift-code-connect.cjs"]) assert.ok(fs.existsSync(path.join(templatesDir, f)), f);
-  assert.ok(fs.statSync(path.join(templatesDir, "swift/scripts/symbol-graph.sh")).mode & 0o100, "symbol-graph.sh に実行権限が無い");
+  for (const f of ["allowlist.json", "swift/scripts/swift-code-connect.cjs"]) assert.ok(fs.existsSync(path.join(templatesDir, f)), f);
   JSON.parse(fs.readFileSync(path.join(templatesDir, "allowlist.json"), "utf8"));
 });
 

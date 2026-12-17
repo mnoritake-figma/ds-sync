@@ -34,7 +34,7 @@ const config = {
   fileUrl: "https://www.figma.com/design/K",
   platforms: [
     { id: "react", name: "React", repo: "o/react", figmaConfig: "figma.config.json", codeCheck: "typescript" },
-    { id: "swift", name: "SwiftUI", repo: "o/swift", figmaConfig: "figma.config.json", codeCheck: "swift-symbolgraph", symbolGraph: "api/X.symbols.json" },
+    { id: "swift", name: "SwiftUI", repo: "o/swift", figmaConfig: "figma.config.json", codeCheck: "swift-source" },
   ],
 };
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });

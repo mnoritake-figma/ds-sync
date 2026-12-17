@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The same API as test/fixtures/SampleDS.symbols.json, written as Swift source.
+/// The API test/swift-code.mjs expects (written out there as the expected result).
 public struct SampleTag: View {
     public enum SchemeValue: String, CaseIterable {
         case `brand` = "Brand"

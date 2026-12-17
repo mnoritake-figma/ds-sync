@@ -182,7 +182,7 @@ await scenario("doctor: 各リポジトリは手元にあればファイルを�
     ...config,
     platforms: [
       ...config.platforms,
-      { id: "swift", name: "SwiftUI", repo: "example/swift", figmaConfig: "figma.config.json", allowlist: "allow.json", codeCheck: "swift-symbolgraph", symbolGraph: "api/X.symbols.json", dir: fixtureDir },
+      { id: "swift", name: "SwiftUI", repo: "example/swift", figmaConfig: "Missing.config.json", allowlist: "allow.json", codeCheck: "swift-source", dir: fixtureDir },
       { id: "remote", name: "Remote", repo: "example/remote", figmaConfig: "figma.config.json", codeCheck: "typescript" },
       { id: "gone", name: "Gone", repo: "example/gone", figmaConfig: "figma.config.json", codeCheck: "typescript" },
     ],
@@ -191,13 +191,39 @@ await scenario("doctor: 各リポジトリは手元にあればファイルを�
   const r = await doctor({ syncDir: sync, env: { DS_SYNC_CONFIG: configFile(cfg), FIGMA_TOKEN: SECRET }, fetch: okFetch, git });
   assert.equal(item(r, "リポジトリ fixture").status, "ok");
   assert.equal(item(r, "リポジトリ swift").status, "ng");
-  assert.match(item(r, "リポジトリ swift").detail, /api\/X\.symbols\.json が無い/);
-  assert.match(item(r, "リポジトリ swift").fix, /symbol-graph\.sh/);
+  assert.match(item(r, "リポジトリ swift").detail, /Missing\.config\.json が無い/);
+  assert.match(item(r, "リポジトリ swift").fix, /figma\.config\.json を置く/);
   assert.equal(item(r, "リポジトリ remote").status, "ok");
   assert.match(item(r, "リポジトリ remote").detail, /取得できる/);
   assert.equal(item(r, "リポジトリ gone").status, "ng");
   const offline = await doctor({ syncDir: sync, env: { DS_SYNC_CONFIG: configFile(cfg), FIGMA_TOKEN: SECRET }, offline: true, git: () => assert.fail("--offline で git を呼んだ") });
   assert.equal(item(offline, "リポジトリ gone").status, "skip");
+});
+
+await scenario("codeCheck の swift-symbolgraph は設定の誤り：doctor は要対応（swift-source にする直し方）、ほかのコマンドは 2 で止まる。symbolGraph の項目は無視し、doctor が参考に出す", async () => {
+  const old = { ...config, platforms: [...config.platforms, { id: "swift", name: "SwiftUI", repo: "example/swift", figmaConfig: "figma.config.json", codeCheck: "swift-symbolgraph", symbolGraph: "api/X.symbols.json", dir: fixtureDir }] };
+  const env = { DS_SYNC_CONFIG: configFile(old), FIGMA_TOKEN: SECRET };
+  const r = await doctor({ syncDir: sync, env, offline: true, git: () => "" });
+  assert.equal(item(r, "platforms.json").status, "ng");
+  assert.match(item(r, "platforms.json").detail, /swift の codeCheck "swift-symbolgraph" は使えなくなりました/);
+  assert.match(item(r, "platforms.json").fix, /codeCheck を "swift-source" にする/);
+  assert.ok(r.failed >= 1);
+  for (const command of ["run", "check"]) {
+    const cli = spawnSync(process.execPath, [path.join(sync, "ds-sync.mjs"), command], { encoding: "utf8", env: { ...process.env, ...env, DS_SYNC_STATE_DIR: tmp("state") } });
+    assert.equal(cli.status, 2, `${command}: ${cli.stdout}${cli.stderr}`);
+    assert.match(cli.stderr, /::error::.*"swift-symbolgraph" は使えなくなりました。"swift-source" にしてください/);
+  }
+  const typo = { ...config, platforms: [{ ...config.platforms[0], codeCheck: "swift" }] };
+  const t = await doctor({ syncDir: sync, env: { DS_SYNC_CONFIG: configFile(typo), FIGMA_TOKEN: SECRET }, offline: true, git: () => "" });
+  assert.match(item(t, "platforms.json").detail, /codeCheck "swift" を読めません。"typescript" か "swift-source"/);
+  // swift-source に直して symbolGraph が残っていても照合はできる（必須の項目はそろう）。doctor は消してよいと出す
+  const left = { ...config, platforms: [...config.platforms, { ...old.platforms[1], codeCheck: "swift-source" }] };
+  const l = await doctor({ syncDir: sync, env: { DS_SYNC_CONFIG: configFile(left), FIGMA_TOKEN: SECRET }, offline: true, git: () => "" });
+  assert.equal(item(l, "platforms.json").status, "ok");
+  assert.equal(item(l, "platforms.json の要らない項目").status, "ng");
+  assert.equal(item(l, "platforms.json の要らない項目").required, false);
+  assert.match(item(l, "platforms.json の要らない項目").detail, /swift: symbolGraph/);
+  assert.equal(l.failed, 0, formatDoctor(l));
 });
 
 await scenario("doctor・run（コマンド）: 続けられないときは理由を出して止まり（run は 2）、トークンの値は出さない", async () => {

@@ -8,14 +8,14 @@
 |---|---|---|
 | Figma のファイル | `<fileKey>`（`<ファイル名>`） | `platforms.json` の `fileKey`・`fileUrl` |
 | 照合から外す Figma のページ | `<例：Icons>` | `platforms.json` の `skipPages` |
-| 照合を動かす環境 | `<例：macOS（<だれの・どの Mac>）で動かすエージェント>`（Swift を照合するなら Xcode も） | — |
+| 照合を動かす環境 | `<例：macOS（<だれの・どの Mac>）で動かすエージェント>`（Linux でもよい。トークンをキーチェーンに置けるのは macOS だけ） | — |
 | スキルのフォルダ | `<例：~/.claude/skills/ds-sync>`（配布元のリポジトリの `skills/ds-sync/` をコピーしたもの。版：`<commit か日付>`） | — |
 | 作業フォルダ | `<例：~/ds-sync（既定）>` | 環境変数 `DS_SYNC_HOME`（既定以外のとき） |
 
 | プラットフォーム（`id`） | リポジトリ | 表示名（`name`） | 場所（`dir`。無ければ作業フォルダの `.platforms/<id>`） | テンプレートの場所 | コードの読み方（`codeCheck`） | 許容リスト |
 |---|---|---|---|---|---|---|
 | `<例：react>` | `<owner/repo>` | `<React>` | `<例：なし / ~/src/react-ds>` | `<src/figma/**>` | `typescript` | `<ds-sync.allow.json>` |
-| `<例：swift>` | `<owner/repo>` | `<SwiftUI>` | `<なし>` | `<code-connect/**>` | `swift-symbolgraph`（`symbolGraph`：`api/<Module>.symbols.json`） | `<ds-sync.allow.json>` |
+| `<例：swift>` | `<owner/repo>` | `<SwiftUI>` | `<なし>` | `<code-connect/**>` | `swift-source`（`minimumAccessLevel`：`<既定 public / internal>`） | `<ds-sync.allow.json>` |
 
 ## 2. 照合のしかたと間隔
 
@@ -36,7 +36,7 @@
 | `run` の要約（標準出力。スキルが報告にする） | 使う | `<報告をどこに渡すか>` |
 | Notion のデータソース | `<使う / 使わない>` | 親ページ：`<URL>`。データソースの ID は `notion-setup` が `platforms.json` の `notion.dataSourceId` に書く。列は README の 9.3 |
 | GitHub Issue | `<使う / 使わない>` | `node <スキルのフォルダ>/sync/ds-sync.mjs issues` を手順に入れる。起票先：`<各リポジトリ>`。ラベル `ds-sync` |
-| LLM の仕分け（任意） | `<使う / 使わない>` | 判定には影響させない |
+| LLM による見直し（第 2 段階。配布物には無い。足すなら README の 11.2） | `<足す / 足さない>` | 判定には影響させない（report・Notion に書かず、ルールの結果を上書きしない） |
 
 ## 4. 照合の状態
 
@@ -48,7 +48,7 @@
 
 ## 5. 環境変数（トークン）
 
-すべて、個人に紐づかないもの（組織・プランのトークン、インテグレーション、GitHub App など）を使います。照合を動かす Mac で、人が自分のターミナルで `bash <スキルのフォルダ>/sync/scripts/set-tokens.sh` を実行してトークンのファイル（既定 `~/.config/ds-sync/tokens.env`。作業フォルダの外）に保存するか、`--store keychain` でキーチェーンに保存するか、環境変数（シークレットの機能）に置きます（README の 9.2）。値はこのファイルに書きません。
+すべて、個人に紐づかないもの（組織・プランのトークン、インテグレーション、GitHub App など）を使います。照合を動かすマシンで、人が自分のターミナルで `bash <スキルのフォルダ>/sync/scripts/set-tokens.sh` を実行してトークンのファイル（既定 `~/.config/ds-sync/tokens.env`。作業フォルダの外）に保存するか、`--store keychain` でキーチェーンに保存するか、環境変数（シークレットの機能）に置きます（README の 9.2）。値はこのファイルに書きません。
 
 | 名前 | 中身 | 置く場所（ファイル / キーチェーン / 環境変数） | 状態 |
 |---|---|---|---|
@@ -67,5 +67,5 @@
 ## 7. 導入先に固有の事情（あれば）
 
 - `<例：コードを生成スクリプトで作っている場合、生成物を手で直さない、など>`
-- `<例：Swift の部品を変えたら、だれが symbol graph を作り直して commit するか>`
+- `<例：SwiftUI はアプリの中の部品なので minimumAccessLevel を internal にした、など>`
 - `<例：導入先で書いたずれ方のパターンのテスト（作業フォルダの tests/patterns.mjs）の対象>`

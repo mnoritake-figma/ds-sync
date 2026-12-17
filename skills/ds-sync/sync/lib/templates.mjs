@@ -96,7 +96,7 @@ export function collectTemplates({ repoDir, platform }) {
 
 /**
  * Manifest of one platform: the templates, each run in every state of its Figma component
- * (snapshot), plus the API of the component it calls (TypeScript checker / Swift symbol graph)
+ * (snapshot), plus the API of the component it calls (TypeScript checker / Swift source)
  * and the allowlist.
  */
 export function buildManifest({ repoDir, platform, snapshot }) {

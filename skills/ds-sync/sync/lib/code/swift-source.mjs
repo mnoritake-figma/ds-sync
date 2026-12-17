@@ -1,12 +1,12 @@
 // Code reader for SwiftUI that reads the Swift source directly with tree-sitter-swift (the parser
-// that already reads the templates' output), without building anything: no macOS, no Xcode, no
-// symbol graph. It returns the same shape as swift-symbolgraph.mjs.
+// that already reads the templates' output), without building anything: no macOS and no Swift
+// toolchain. It returns the shape every reader returns (lib/code/index.mjs).
 //
 // What it reads for the component type (`component=`), in the template's `source=` file or, when
 // it is not there, in the files of the same module that mention it (a plain text search first,
 // then only those files are parsed; every parsed file is kept for the rest of the check):
 //   - every init of the type at the minimum access level (`platform.minimumAccessLevel`, default
-//     "public", the same as the symbol graph script's `--minimum-access-level public`), inits in
+//     "public": the API other modules see), inits in
 //     extensions of the type in any file of the module included; per parameter the argument label
 //     (`_` = none), whether it has a default value (` = …`; a variadic parameter can be left out
 //     too), whether its type is a function type (`->`, `@ViewBuilder` content included), and,
@@ -26,7 +26,7 @@
 // may add inits), a class whose superclass is in another module (inherited inits), a type only
 // extended here (declared in another module), a typealias to another module's type, and parts
 // tree-sitter cannot parse. A parameter whose type is in another module (or is generic, an array,
-// a closure …) accepts any value (null), as in the symbol graph reader. `#if` / `#elseif` / `#else`
+// a closure …) accepts any value (null), as the TypeScript reader does. `#if` / `#elseif` / `#else`
 // are read as if every branch were there: an init in any branch is a candidate, so a template that
 // can call one of them is not reported; stored properties inside `#if` make the memberwise init
 // unreadable (unresolved when it would count).
@@ -492,8 +492,8 @@ function moduleRoot(repoDir, file) {
 }
 
 /**
- * For each { id, file, name }, return { status, props, info, signatures } in the same shape as
- * swift-symbolgraph.mjs. Options from the platform: minimumAccessLevel ("public" by default).
+ * For each { id, file, name }, return { status, props, info, signatures } in the shape every reader
+ * returns (lib/code/index.mjs). Options from the platform: minimumAccessLevel ("public" by default).
  */
 export function readSwiftSource(repoDir, targets, platform = {}) {
   const minimum = LEVEL[platform.minimumAccessLevel ?? "public"];
