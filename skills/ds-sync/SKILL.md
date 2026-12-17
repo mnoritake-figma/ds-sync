@@ -30,11 +30,18 @@ description: Figma のライブラリの部品・Code Connect のテンプレー
   Code Connect の publish・unpublish、Issue の起票。例外は、導入先がこのスキルの役目として決めた場合の
   定期の照合での Notion への書き込みだけ。手元の確認で Notion に書くのは、人に頼まれたときだけ。
 - **トークンを扱わない**。`FIGMA_TOKEN`・`NOTION_TOKEN` などは、**人が自分のターミナルで**
-  `bash <skill>/sync/scripts/set-tokens.sh` を実行して macOS のキーチェーンに保存する（環境変数に入れてもよい）。
-  ds-sync はそこから読む。エージェントはこのスクリプトを実行しない（端末が無いと止まる作りでもある）。
-  トークンをチャットで受け取らない。ファイルに書かない。ログに出さない。チャットに貼られたら使わず、
-  そのトークンを無効にして作り直し、set-tokens.sh で保存するよう伝える。有無は `doctor` で確かめる
-  （値は出ない）。無ければ、そのコマンドは飛ばし、無かったことを報告する。
+  `bash <skill>/sync/scripts/set-tokens.sh` を実行して保存する（既定はトークンのファイル
+  `~/.config/ds-sync/tokens.env`。`--store keychain` なら macOS のキーチェーン。環境変数に入れてもよい）。
+  ds-sync が自分で「環境変数 → ファイル → キーチェーン」の順に読む。エージェントはこのスクリプトを実行しない
+  （端末が無いと止まる作りでもある）。
+  - **トークンのファイル（既定 `~/.config/ds-sync/tokens.env`、`DS_SYNC_TOKENS_FILE` で変えた場所も）を読まない・
+    開かない・表示しない・コピーしない**（`cat`・`grep`・`source`・エディタ・ファイルを読む道具のどれでも）。
+    権限を直すときも中身は見ない（直し方の `chmod` は人に伝える）。
+  - **キーチェーンの値を `security` で読まない**（`find-generic-password -w` などを実行しない）。
+  - トークンをチャットで受け取らない。ファイルに書かない。ログに出さない。チャットに貼られたら使わず、
+    そのトークンを無効にして作り直し、set-tokens.sh で保存するよう伝える。
+  - 有無は `doctor` で確かめる（「設定あり（環境変数／ファイル／キーチェーン）」と、有無と読んだ場所だけが出る）。
+    doctor の結果を見るときも値は扱わない。無ければ、そのコマンドは飛ばし、無かったことを報告する。
 - `figma connect unpublish` は実行しない。`--dry-run` を付けても実際に公開を取り消す版がある
   （@figma/code-connect 1.4.9 で確認）。取り消しは人が行う。
 
@@ -45,8 +52,9 @@ description: Figma のライブラリの部品・Code Connect のテンプレー
 - 依存がスキルのフォルダに入っている：`npm ci --prefix <skill>/sync --ignore-scripts`
   （入っていなければ実行してよい。スキルを更新してフォルダが入れ替わったときも入れ直す）。
 - 作業フォルダに `platforms.json` がある。無ければ「C. 初回セットアップ」（定期の照合なら、要対応を報告して止まる）。
-- トークンは環境変数か、macOS のキーチェーン（set-tokens.sh が保存したもの）にある。定期の照合でキーチェーンを
-  読むには、その Mac にログインしていてキーチェーンが開いている必要がある。
+- トークンは環境変数か、トークンのファイル（既定 `~/.config/ds-sync/tokens.env`）か、macOS のキーチェーン
+  （どちらも set-tokens.sh が保存したもの）にある。定期の照合でキーチェーンを読むには、その Mac にログインしていて
+  キーチェーンが開いている必要がある（ファイルと環境変数なら要らない）。
 - 照合するプラットフォームのリポジトリは、`run` が `.platforms/<id>` に取ってくる（GitHub の main。前回の
   取得分と commit が同じなら取り直さない）。手元に clone してあるものを使うなら、`platforms.json` の `dir`
   （絶対パスか、作業フォルダからの相対パス）か、コマンドの `--repo <id>=<dir>` で渡す。
@@ -185,13 +193,17 @@ description: Figma のライブラリの部品・Code Connect のテンプレー
    - 許容リストがあるか（無ければ配布元の `templates/allowlist.json` をコピーする案を出す）。Swift なら symbol graph が
      commit されているか（無ければ `templates/swift/scripts/symbol-graph.sh` を Mac で実行して作る案を出す）。
    - 足りないものは、直し方と変更の案を示す。リポジトリへの commit・push・PR は人の許可を得てから。
-5. **トークン**：作り方を案内し、**人に自分のターミナルで** `bash <skill>/sync/scripts/set-tokens.sh` を実行してもらう。
+5. **トークン**：作り方を案内し、**人に自分のターミナルで** `bash <skill>/sync/scripts/set-tokens.sh` を
+   実行してもらう（既定はファイル `~/.config/ds-sync/tokens.env` に保存。キーチェーンに保存したい人は `--store keychain`）。
+   コマンドは、スキルのフォルダの実際のパスにして伝える。
+   - ファイルは平文なので、ディスクの暗号化（Mac なら FileVault）を勧める。ファイルはエージェントが読まないことも伝える。
    - Figma：プランアクセストークン（REST API 用。権限 `file_content:read`・`library_content:read`）。必須。
    - Notion（使うなら）：内部インテグレーション（https://www.notion.so/profile/integrations）のトークン。
    - private のリポジトリで Mac の git の認証を使わないなら `CHECKOUT_TOKEN`（Contents: Read）、Issue を使うなら
      `DS_SYNC_GITHUB_TOKEN`（Issues: Read and write）。どれも個人に紐づかないものにする。
    - 「トークンはチャットに貼らないでください」と伝える。貼られたら使わず、そのトークンを無効にして作り直してもらう。
-   - 終わったら `doctor --offline` で有無だけを確かめる（「設定あり（キーチェーン）」と出る）。
+   - 終わったら `doctor --offline` で有無だけを確かめる（「設定あり（ファイル）」か「設定あり（キーチェーン）」と出る）。
+     「トークンのファイル」が要対応（本人以外が読める）なら、doctor が出した `chmod` を人に実行してもらう。
 6. **Notion**（使うなら）：人に、データベースを置く親ページを Notion で作り、ページの「…」→「接続」にそのインテグレーションを
    足してもらう。親ページの URL を聞いて、`node <skill>/sync/ds-sync.mjs notion-setup --parent <URL>` を実行する
    （エージェントが実行してよい。列がそろったデータベースを作り、データソースの ID を platforms.json に書く）。
@@ -201,7 +213,8 @@ description: Figma のライブラリの部品・Code Connect のテンプレー
 8. **初回の照合**：`node <skill>/sync/ds-sync.mjs run`。初回は全部のリポジトリを取ってきて全部を照合し、今あるずれは
    すべて「増えた」として数えることを伝えたうえで、「報告の形」で結果を説明する。直す・許容するは「B」の 4・5 の進め方で。
 9. **定期実行**：スキルを「定期の照合」として動かす設定を案内する（エージェントの予約実行など。間隔は人が決める。
-   例：毎時）。予約実行の中ではキーチェーンが開いている必要がある（その Mac にログインしたままにする）ことを伝える。
+   例：毎時）。トークンをキーチェーンに保存した場合は、予約実行の中ではキーチェーンが開いている必要がある
+   （その Mac にログインしたままにする）ことを伝える（ファイルなら要らない）。
    決めたこと（間隔、全部見る日、Notion を使うか）は、作業フォルダに `PROJECT.md`（配布元のひな形）を置いて書く案を出す。
 
 ## 第 2 段階の見直し（任意・合否には使わない）

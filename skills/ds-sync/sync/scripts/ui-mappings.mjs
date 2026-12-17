@@ -8,7 +8,7 @@ import fs from "node:fs";
 import { iconNodeIds, parseUiMappingWarning, syncUiMappingIssue } from "../lib/ui-mappings.mjs";
 import { applyTokens } from "../lib/tokens.mjs";
 
-applyTokens(process.env); // DS_SYNC_GITHUB_TOKEN from the keychain when it is not in the environment
+applyTokens(process.env); // DS_SYNC_GITHUB_TOKEN from the token file or the keychain when it is not in the environment
 
 const args = process.argv.slice(2);
 const logFile = args.find((a, i) => !a.startsWith("--") && args[i - 1] !== "--repo");

@@ -5,7 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fetchable, gitRunner, remoteHead } from "./checkout.mjs";
 import { configPath, homeDir, homeSpec, loadConfig, notionDataSourceId, platformDirs, setupHint, stateDirOf } from "./config.mjs";
-import { readToken, setTokensHint, TOKENS } from "./tokens.mjs";
+import { checkTokensFile, lookedIn, readToken, setTokensHint, SOURCE_LABEL, TOKENS, useKeychain } from "./tokens.mjs";
 
 export const REQUIRED_DEPENDENCIES = ["@figma/code-connect", "typescript", "tree-sitter", "tree-sitter-swift"];
 const NOTION_VERSION = "2025-09-03";
@@ -32,7 +32,7 @@ export function preflight({ syncDir, env = process.env }) {
   }
   const missing = missingDependencies(syncDir);
   if (missing.length) problems.push(`依存が入っていません（${missing.join("・")}）。${installHint(syncDir)} を実行してください。`);
-  if (!env.FIGMA_TOKEN) problems.push(`FIGMA_TOKEN（Figma の REST API 用のプランアクセストークン）がありません（環境変数にも macOS のキーチェーンにも無い）。${setTokensHint()}。`);
+  if (!env.FIGMA_TOKEN) problems.push(`FIGMA_TOKEN（Figma の REST API 用のプランアクセストークン）がありません（${lookedIn(env)}無い）。${setTokensHint()}。`);
   return problems;
 }
 
@@ -132,13 +132,21 @@ export async function doctor({ syncDir, args = [], env = process.env, offline = 
     }
   }
 
-  // tokens (presence and where from only: the environment, or the macOS keychain via set-tokens.sh)
+  // tokens (presence and where from only: the environment, the token file or the macOS keychain, via set-tokens.sh)
   const tokenOptions = { env, ...(keychain === undefined ? {} : { keychain }), ...(security ? { security } : {}) };
   const tokens = Object.fromEntries(Object.keys(TOKENS).map((n) => [n, readToken(n, tokenOptions)]));
-  const where = (t) => `設定あり（${t.source}）`;
+  const where = (t) => `設定あり（${SOURCE_LABEL[t.source]}）`;
+  const tokenFile = checkTokensFile(env);
+  if (tokenFile.problems.length) add("ng", "トークンのファイル", `${tokenFile.problems.join("、")}（値は表示しない）`, { fix: tokenFile.fixes.join(" と ") });
+  else if (tokenFile.exists) add("ok", "トークンのファイル", `${tokenFile.spec}（本人だけが読める。値は表示しない）`);
+  else add("ok", "トークンのファイル", `${tokenFile.spec} は無い（set-tokens.sh で作れる。環境変数かキーチェーンを使うなら不要）`, { required: false });
   const figma = tokens.FIGMA_TOKEN;
+  const usesKeychain = keychain ?? useKeychain(env);
   if (figma.value) add("ok", "FIGMA_TOKEN", where(figma));
-  else add("ng", "FIGMA_TOKEN", figma.problem ?? "無い（環境変数にもキーチェーンにも無い）", { fix: figma.problem ? "Mac にログインした状態で動かす（キーチェーンが開いている必要がある）" : `${TOKENS.FIGMA_TOKEN.what}を作り、${setTokensHint()}` });
+  else
+    add("ng", "FIGMA_TOKEN", figma.problem ?? `無い（${lookedIn(env, usesKeychain)}無い）`, {
+      fix: !figma.problem ? `${TOKENS.FIGMA_TOKEN.what}を作り、${setTokensHint()}` : /キーチェーン/.test(figma.problem) ? "Mac にログインした状態で動かす（キーチェーンが開いている必要がある）" : `ファイルの持ち主と権限を確かめる（chmod 600 ${tokenFile.spec}）`,
+    });
   const notionToken = tokens.NOTION_TOKEN;
   const dataSourceId = config ? notionDataSourceId(config, env) : env.NOTION_DATA_SOURCE_ID || null;
   const idFrom = env.NOTION_DATA_SOURCE_ID ? "NOTION_DATA_SOURCE_ID" : "platforms.json の notion.dataSourceId";
@@ -147,7 +155,7 @@ export async function doctor({ syncDir, args = [], env = process.env, offline = 
   else if (notion === 0) add("skip", "Notion", `${notionToken.problem ?? "トークンもデータソースも無い"}（Notion には書かない）`, { required: false });
   else if (!notionToken.value)
     add("ng", "Notion", `データソースはある（${idFrom}）が、NOTION_TOKEN が${notionToken.problem ? `読めない（${notionToken.problem}）` : "無い"}`, { fix: `インテグレーションのトークンを ${setTokensHint()}` });
-  else add("ng", "Notion", `トークンはある（${notionToken.source}）が、データソースが無い`, { fix: `Notion で親ページを作ってインテグレーションを接続し、node ${path.join(syncDir, "ds-sync.mjs")} notion-setup --parent <親ページの URL> でデータベースを作る（README の 9.3）` });
+  else add("ng", "Notion", `トークンはある（${SOURCE_LABEL[notionToken.source]}）が、データソースが無い`, { fix: `Notion で親ページを作ってインテグレーションを接続し、node ${path.join(syncDir, "ds-sync.mjs")} notion-setup --parent <親ページの URL> でデータベースを作る（README の 9.3）` });
   const others = ["CHECKOUT_TOKEN", "DS_SYNC_GITHUB_TOKEN"].map((n) => `${n} ${tokens[n].value ? where(tokens[n]) : "無い"}`);
   add("ok", "そのほかのトークン（任意）", `${others.join("、")}（CHECKOUT_TOKEN は private のリポジトリで git の認証を使わないとき、DS_SYNC_GITHUB_TOKEN は Issue を使うとき）`, { required: false });
 

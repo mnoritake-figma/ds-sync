@@ -65,6 +65,8 @@ Figma のデザインシステムの部品と、各リポジトリの **Code Con
 | **作業フォルダ**（`DS_SYNC_HOME`、既定 `~/ds-sync`） | `platforms.json`（導入先の設定）、`state/`（照合の状態）、`.platforms/<id>`（取ってきた各リポジトリ）、`proposals/`（許容リストの案）、`PROJECT.md`（台帳。任意） | 人（`platforms.json`・`PROJECT.md`）と ds-sync（それ以外） | 下の「作業フォルダが消えたとき」 |
 | **各プラットフォームのリポジトリ**（GitHub） | Code Connect のテンプレートと `figma.config.json`、許容リスト、（Swift なら）symbol graph と `templates/swift/scripts/` のスクリプト | 各リポジトリの開発者 | ds-sync は読むだけ（書き込まない） |
 
+トークンは、この 3 か所のどこにも置きません。保存先は、作業フォルダの外のファイル（既定 `~/.config/ds-sync/tokens.env`）か macOS のキーチェーン、または環境変数です（[9.2](#92-トークン個人に紐づかないものファイルかキーチェーンか環境変数)）。
+
 作業フォルダの中身：
 
 ```
@@ -311,9 +313,9 @@ node <skill>/sync/ds-sync.mjs run（macOS で。作業フォルダ DS_SYNC_HOME 
 | `checkout-platforms.mjs [--out <dir>] [--install] [--codecheck <kind>] [--pair-branch <b>]` | `platforms.json` のリポジトリ（`dir` を書いたものを除く）を作業フォルダの `.platforms/<id>`（`--out` で変えられる）に main の浅い clone で取ってくる（`run` と違い、毎回すべて取り直す）。標準出力の最後の行に、ds-sync.mjs に渡せる `--repo` の引数を出す。`--install` は package-lock.json があれば `npm ci`。`--pair-branch` は、同じ名前のブランチがあればそれを取る（ds-sync と各リポジトリを同時に変えるときの確認用） |
 | `draft-allowlist.mjs [--repo <id>=<dir> …] [--out <file>]` | 今のずれから許容リストの案を作業フォルダの `proposals/` に作る（[8](#8-許容リスト)） |
 | `ui-mappings.mjs <publish.log> [--repo <owner/name>]` | 公開のログから「Figma の画面で付けた接続」を拾って一覧にする（トークンと `--repo` があれば Issue にもする） |
-| `set-tokens.sh [--status \| --delete <名前>]` | **人が自分のターミナルで**実行し、トークンを macOS のキーチェーンに保存する（[9.2](#92-トークン個人に紐づかないもの環境変数か-macos-のキーチェーン)）。`--status` は保存の有無だけを出す。`bash <skill>/sync/scripts/set-tokens.sh` |
+| `set-tokens.sh [--store file\|keychain] [--status \| --delete <名前>]` | **人が自分のターミナルで**実行し、トークンを保存する。既定はファイル（`~/.config/ds-sync/tokens.env`、権限 600）、`--store keychain` なら macOS のキーチェーン（[9.2](#92-トークン個人に紐づかないものファイルかキーチェーンか環境変数)）。`--status` はファイルとキーチェーンそれぞれの保存の有無だけを出す。`bash <skill>/sync/scripts/set-tokens.sh` |
 
-トークン（`FIGMA_TOKEN`・`NOTION_TOKEN`・`CHECKOUT_TOKEN`・`DS_SYNC_GITHUB_TOKEN`）は、環境変数に無ければ macOS のキーチェーン（`set-tokens.sh` が保存したもの）から読みます（[9.2](#92-トークン個人に紐づかないもの環境変数か-macos-のキーチェーン)）。
+トークン（`FIGMA_TOKEN`・`NOTION_TOKEN`・`CHECKOUT_TOKEN`・`DS_SYNC_GITHUB_TOKEN`）は、**環境変数 → トークンのファイル → macOS のキーチェーン**の順に読みます（ファイルとキーチェーンは `set-tokens.sh` が保存したもの。[9.2](#92-トークン個人に紐づかないものファイルかキーチェーンか環境変数)）。
 
 | 環境変数 | 使うコマンド | 中身 |
 |---|---|---|
@@ -324,7 +326,8 @@ node <skill>/sync/ds-sync.mjs run（macOS で。作業フォルダ DS_SYNC_HOME 
 | `CHECKOUT_TOKEN` | run・checkout-platforms・doctor | 他の private リポジトリを読むトークン（無ければ `GITHUB_TOKEN`、それも無ければ git の設定のまま。パスワードの入力は待たずに失敗する） |
 | `DS_SYNC_HOME` | すべて | 作業フォルダ（既定 `~/ds-sync`。`~` を展開する）。設定（`platforms.json`）・状態（`state/`）・取ってきたリポジトリ（`.platforms/`）・許容リストの案（`proposals/`）の場所がこれで決まる |
 | `DS_SYNC_BASELINE_REF`・`DS_SYNC_BASELINE_REPO`・`DS_SYNC_BASELINE_PATH` | pr-check | 任意。state を git で管理しているときの、基準の ref・リポジトリ・その中の state の場所（オプションの代わり） |
-| `DS_SYNC_KEYCHAIN` | すべて | `0` ならキーチェーンを見ない（環境変数だけ）。既定は macOS なら見る |
+| `DS_SYNC_TOKENS_FILE` | すべて・set-tokens.sh | トークンのファイル（既定 `~/.config/ds-sync/tokens.env`。`~` を展開する）。作業フォルダの外に置く（[9.2](#92-トークン個人に紐づかないものファイルかキーチェーンか環境変数)） |
+| `DS_SYNC_KEYCHAIN` | すべて・set-tokens.sh | `0` ならキーチェーンを見ない（環境変数とファイルだけ）。既定は macOS なら見る |
 | `DS_SYNC_STATE_LIMIT` | check | 全組み合わせで回す状態数の上限（既定 256。超えたらペアワイズ） |
 | `DS_SYNC_CONFIG` | すべて | 作業フォルダの `platforms.json` の代わりに読む設定ファイル（テスト・別の設定で試すとき） |
 | `DS_SYNC_STATE_DIR` | すべて | 作業フォルダの `state/` の代わりに使う状態のフォルダ（手元の確認で、定期の照合の state を書き換えないため。テスト） |
@@ -341,7 +344,7 @@ CI で動かすときだけ使う環境変数は [15](#15-ci-で使う場合の�
 ├─ lib/
 │  ├─ config.mjs            場所の決まり（DS_SYNC_HOME・DS_SYNC_CONFIG・DS_SYNC_STATE_DIR・~ の展開・各リポジトリの場所）と、platforms.json を読む（ひな形の値の検出）
 │  ├─ doctor.mjs            doctor と、run の始める前の確認（Node の標準と git だけで動く）
-│  ├─ tokens.mjs            トークンを読む 1 か所（環境変数 → macOS のキーチェーン）
+│  ├─ tokens.mjs            トークンを読む 1 か所（環境変数 → ファイル → macOS のキーチェーン）と、ファイルの権限の確認
 │  ├─ runner.mjs            run：変化の判定（decide）・取得（変わったものだけ）・照合・Notion・要約（標準出力）
 │  ├─ commands.mjs          poll・snapshot・check・pr-check・parse-check・notion・issues の本体
 │  ├─ baseline.mjs          pr-check の基準を git から読むとき（任意。ある commit の state を git show で読む）
@@ -369,7 +372,7 @@ CI で動かすときだけ使う環境変数は [15](#15-ci-で使う場合の�
 │  ├─ checkout-platforms.mjs  platforms.json のリポジトリを作業フォルダの .platforms/<id> に取ってくる（run が中で同じことをする）
 │  ├─ draft-allowlist.mjs   今のずれから許容リストの案を作る
 │  ├─ ui-mappings.mjs       publish のログを読む補助（公開した後に人が動かす）
-│  └─ set-tokens.sh         トークンを macOS のキーチェーンに保存する（人が自分のターミナルで動かす）
+│  └─ set-tokens.sh         トークンをファイル（既定）か macOS のキーチェーンに保存する（人が自分のターミナルで動かす）
 └─ test/                    テスト（12. テスト）
 （state・.platforms・proposals はここには置かない。作業フォルダに置く（0））
 ```
@@ -532,7 +535,7 @@ node <skill>/sync/ds-sync.mjs run               # 変化があれば照合し、
 | platforms.json | あるか、ひな形の値が残っていないか、必須の項目（fileKey・各プラットフォームの id・name・repo・figmaConfig・codeCheck、swift-symbolgraph なら symbolGraph） |
 | 依存 | `npm ci --prefix <skill>/sync` で入るもの（@figma/code-connect・typescript・tree-sitter・tree-sitter-swift） |
 | 各リポジトリ | `--repo`・`dir`・`.platforms/<id>` のどれかが手元にあるか。あれば figma.config.json・許容リスト・（Swift なら）symbol graph・（TypeScript なら）node_modules。無ければ `git ls-remote` で取得できるか |
-| トークン | FIGMA_TOKEN（必須）があるか、どこから読んだか（環境変数／キーチェーン）。無ければ set-tokens.sh の実行のしかたを出す。キーチェーンがロックされていて読めないときはその旨。Notion はトークンとデータソースの ID（環境変数か platforms.json）の両方があるか、両方ないか（片方だけなら直し方：set-tokens.sh か notion-setup）。CHECKOUT_TOKEN・DS_SYNC_GITHUB_TOKEN は有無だけ |
+| トークン | FIGMA_TOKEN（必須）があるか、どこから読んだか（環境変数／ファイル／キーチェーン）。無ければ set-tokens.sh の実行のしかたを出す。トークンのファイルを本人以外が読める（ファイルかフォルダにグループ・その他の読み取り権限がある）・持ち主が本人でない・作業フォルダの中にあるときは要対応（直し方 `chmod 600`・`chmod 700`）。キーチェーンがロックされていて読めないときはその旨。Notion はトークンとデータソースの ID（環境変数か platforms.json）の両方があるか、両方ないか（片方だけなら直し方：set-tokens.sh か notion-setup）。CHECKOUT_TOKEN・DS_SYNC_GITHUB_TOKEN は有無だけ |
 | 通信（`--offline` で飛ばす） | Figma の REST API にトークンで届くか（公開済みの一覧を 1 回読む）、Notion のデータソースが読めるか。プロキシや許可リストで止められていれば、その旨と「実行環境で api.figma.com・api.notion.com への通信を許可する」を出す |
 | 照合の状態 | 作業フォルダの `state/` に前回の結果があるか（無ければ「次の run が初回の照合になる」。要対応にはしない） |
 
@@ -582,24 +585,36 @@ node <skill>/sync/ds-sync.mjs parse-check --platform <id> --dir .
 
 **SwiftUI の symbol graph**：Swift の部品（公開 API）を変えたら、Swift のリポジトリで（Mac で）`scripts/symbol-graph.sh <Module>`（`templates/swift/scripts/` からコピーしたもの）を実行して `api/<Module>.symbols.json` を作り直し、commit します。ds-sync はそのファイルを読むだけなので、作り直すまでは古い API で照合されます。
 
-### 9.2 トークン（個人に紐づかないもの。環境変数か macOS のキーチェーン）
+### 9.2 トークン（個人に紐づかないもの。ファイルかキーチェーンか環境変数）
 
-ds-sync はトークンを、**環境変数 → 無ければ macOS のキーチェーン**の順で読みます（`lib/tokens.mjs`。キーチェーンはサービス名 `ds-sync`、アカウント名が環境変数の名前）。トークンの値は出力しません（`doctor` も有無と読んだ場所だけ）。作業フォルダやスキルのフォルダのファイルには書きません。
+**読む順**：ds-sync はトークンを **環境変数 → トークンのファイル → macOS のキーチェーン** の順に読み、最初に値があったものを使います（`lib/tokens.mjs` の 1 か所で決める）。トークンの値は出力しません（`doctor` も「設定あり（環境変数／ファイル／キーチェーン）」と、有無と読んだ場所だけ）。
 
-**キーチェーンに保存する（おすすめ）**：人が**自分のターミナル**（Terminal.app など）で次を実行します。エージェントには実行させず、トークンの値もエージェント（チャット）に渡しません。
+**保存先は 2 通り**（どちらも人が**自分のターミナル**（Terminal.app など）で `set-tokens.sh` を実行して保存する。エージェントには実行させず、トークンの値もエージェント（チャット）に渡さない）：
+
+| 保存先 | 場所 | よいところ | 注意 |
+|---|---|---|---|
+| **ファイル（既定）** | `~/.config/ds-sync/tokens.env`（環境変数 `DS_SYNC_TOKENS_FILE` で変えられる。`~` を展開する） | macOS 以外でも使える。ログインしていない・キーチェーンがロックされている時間の予約実行でも読める。キーチェーンを使いたくない人向け | **平文**で置かれる。ディスクの暗号化（Mac なら FileVault）を使う。権限はファイル 600・フォルダ 700 にする（set-tokens.sh はそう作る。緩いと `doctor` が要対応、`run` などは警告を出す）。**作業フォルダ（`DS_SYNC_HOME`）やスキルのフォルダの外**に置く（エージェントが読むフォルダなので。中にあると `doctor` が要対応）。バックアップ・同期のフォルダに入れない |
+| **キーチェーン** | macOS のログインキーチェーン（サービス名 `ds-sync`、アカウント名が環境変数の名前） | 暗号化されて保存される。ファイルとして残らない | macOS だけ。読めるのはログインキーチェーンが開いているときだけ（下の「定期実行とキーチェーン」） |
+
+環境変数（実行環境のシークレットの機能など）に入れてもよく、そのときは環境変数が優先します。
 
 ```sh
-bash <skill>/sync/scripts/set-tokens.sh            # 項目ごとに「保存しますか」と聞く。y で保存（上書き）、Enter で飛ばす
-bash <skill>/sync/scripts/set-tokens.sh --status   # 保存されているかだけを出す（値は出さない）
-bash <skill>/sync/scripts/set-tokens.sh --delete NOTION_TOKEN
+bash <skill>/sync/scripts/set-tokens.sh                     # ファイルに保存する（既定）。項目ごとに値を聞く。Enter だけなら飛ばす（今の値を残す）
+bash <skill>/sync/scripts/set-tokens.sh --store keychain    # キーチェーンに保存する（macOS）。項目ごとに「保存しますか」と聞く
+bash <skill>/sync/scripts/set-tokens.sh --status            # ファイルとキーチェーンそれぞれに、各トークンがあるかだけを出す（値は出さない）
+bash <skill>/sync/scripts/set-tokens.sh --delete NOTION_TOKEN                   # ファイルから 1 つ消す
+bash <skill>/sync/scripts/set-tokens.sh --store keychain --delete NOTION_TOKEN  # キーチェーンから 1 つ消す
 ```
 
 - 項目ごとに、何のトークンか・どこで作るか・要る権限（下の表と同じ）を表示します。
-- 値の入力は `security add-generic-password … -w`（`-w` を最後に置くと、`security` 自身が画面に出さずに入力を求める。`man security` の推奨のやり方）に任せるので、値はスクリプトの変数にも、コマンドラインの引数（`ps` で見えるもの）にも、シェルの履歴・ファイル・ログにも残りません。
-- 端末が無いところ（エージェントのシェルなど）では、保存を始めずに止まります。macOS 以外では使えないので、環境変数に入れます。
+- **ファイルのとき**：`umask 077` で、無ければフォルダを 700・ファイルを 600 で作ります。値は `read -s`（画面に出さない）で受け取り、すぐに `printf`（bash の組み込み）でファイルに書いて変数から消します。値はコマンドラインの引数（`ps` で見えるもの）にも、外部のコマンドの引数にも、シェルの履歴・ログにも載りません。同じ名前の行があれば置き換え（ほかの行は残す。一時ファイル（600）に書いてから `mv`）、空の入力なら今の値を残します。持ち主が本人でないファイルは書き換えません。
+- **キーチェーンのとき**：値の入力は `security add-generic-password … -w`（`-w` を最後に置くと、`security` 自身が画面に出さずに入力を求める。`man security` の推奨のやり方）に任せるので、値はスクリプトの変数にも残りません。
+- 端末が無いところ（エージェントのシェルなど）では、保存を始めずに止まります。
+- **ファイルの形式**：`NAME=value` の行。`#` で始まる行と空行は読み飛ばし、名前と値の前後の空白と、値全体を囲む引用符（`"…"`・`'…'`）は外します。最初の `=` で分けるので、値に `=` を含めてもよい。シェルの文法ではありません（ds-sync が自分で読む。`source` しない。変数の展開もしない）。手で書いてもよいですが、権限を 600 にしてください。
+- エージェントには、このファイルを読ませない・開かせない・表示させない・コピーさせないでください（スキルにもそう書いてある）。キーチェーンの値を `security` で読ませることもしません。
 - 間違えてチャットにトークンを貼ったら、そのトークンは無効にして作り直し、このスクリプトで保存し直します。
 
-**定期実行とキーチェーン**：キーチェーンの項目は、ログインキーチェーンが開いているときに読めます。その Mac にログインしたままなら、予約実行で動くエージェントからも読めます（`security` が作った項目は `security` から確認なしで読める）。ログアウトしている・キーチェーンがロックされているときは読めず、`doctor` は「キーチェーンがロックされていて読めない」と出し、`run` は FIGMA_TOKEN が無いとして終了コード 2 で止まります。ログインしていない時間にも回すなら、実行環境の環境変数（シークレットの機能）に入れてください。環境変数に入れたものが優先します（キーチェーンを見ないなら `DS_SYNC_KEYCHAIN=0`）。
+**定期実行とキーチェーン**：キーチェーンの項目は、ログインキーチェーンが開いているときに読めます。その Mac にログインしたままなら、予約実行で動くエージェントからも読めます（`security` が作った項目は `security` から確認なしで読める）。ログアウトしている・キーチェーンがロックされているときは読めず、`doctor` は「キーチェーンがロックされていて読めない」と出し、`run` は FIGMA_TOKEN が無いとして終了コード 2 で止まります。ログインしていない時間にも回すなら、ファイル（既定）か、実行環境の環境変数（シークレットの機能）に入れてください。キーチェーンを見ないなら `DS_SYNC_KEYCHAIN=0`。
 
 | 名前 | 中身 | 使うもの | 要否 |
 |---|---|---|---|
@@ -607,7 +622,7 @@ bash <skill>/sync/scripts/set-tokens.sh --delete NOTION_TOKEN
 | `NOTION_TOKEN` | Notion の内部インテグレーションのトークン（https://www.notion.so/profile/integrations で作る。機能：コンテンツを読む・更新する・挿入する） | run・notion・notion-setup・doctor | Notion を使うとき（無ければ書かない） |
 | `DS_SYNC_GITHUB_TOKEN` | 各リポジトリの Issues: Read and write（`GITHUB_TOKEN` でもよい） | issues・ui-mappings | Issue を使うとき（無ければ何もしない） |
 | `CHECKOUT_TOKEN` | private リポジトリの Contents: Read | run・checkout-platforms・doctor（ls-remote） | 任意（無ければ `GITHUB_TOKEN`、それも無ければ git の設定（手元の認証）のまま。予約実行で止まらないよう、パスワードの入力は待たずに失敗する） |
-| `FIGMA_ACCESS_TOKEN` | Figma のプランアクセストークン（Figma CLI 用。Code Connect の公開・取り消し） | 各リポジトリでの `figma connect publish`（ds-sync の外。set-tokens.sh の対象外） | 公開する人・環境 |
+| `FIGMA_ACCESS_TOKEN` | Figma のプランアクセストークン（Figma CLI 用。Code Connect の公開・取り消し） | 各リポジトリでの `figma connect publish`（ds-sync の外。set-tokens.sh・トークンのファイルの対象外） | 公開する人・環境 |
 
 Notion のデータソースの ID（`NOTION_DATA_SOURCE_ID`）は秘密ではないので、トークンとは別に、`notion-setup` が `platforms.json` の `notion.dataSourceId` に書きます（環境変数があればそちらが優先）。
 
@@ -617,7 +632,7 @@ REST API 用のプランアクセストークンは Code Connect の書き込み
 
 照合（`run`・`notion`）は、**列がそろったデータベースがある**前提で、行を足したり更新したりするだけです。データベースは `notion-setup` で一度だけ作ります。
 
-1. Notion で内部インテグレーションを作り（https://www.notion.so/profile/integrations。機能：コンテンツを読む・更新する・挿入する）、そのトークンを `set-tokens.sh` で `NOTION_TOKEN` として保存する（[9.2](#92-トークン個人に紐づかないもの環境変数か-macos-のキーチェーン)）。
+1. Notion で内部インテグレーションを作り（https://www.notion.so/profile/integrations。機能：コンテンツを読む・更新する・挿入する）、そのトークンを `set-tokens.sh` で `NOTION_TOKEN` として保存する（[9.2](#92-トークン個人に紐づかないものファイルかキーチェーンか環境変数)）。
 2. データベースを置く親ページを Notion で作り、ページの右上の「…」→「接続」から、そのインテグレーションを追加する。
 3. 親ページの URL（「リンクをコピー」）を渡して実行する：
    ```sh
@@ -655,7 +670,7 @@ REST API 用のプランアクセストークンは Code Connect の書き込み
 
 エージェントはスキルの「C. 初回セットアップ」に沿って、依存を入れ（10.2）、作業フォルダと `platforms.json` を作り（10.3。Figma のファイルの URL・各リポジトリ・読み方などを質問して書く）、各リポジトリに要るものを確かめ（10.4）、トークンと Notion の準備を案内し（10.5）、`doctor` が通ったら初回の照合と定期実行の設定まで進めます（10.6・10.7）。**人がすること**は次だけです。
 
-- トークンを作り、**自分のターミナルで** `bash <skill>/sync/scripts/set-tokens.sh` を実行して保存する（エージェントやチャットには値を渡さない。[9.2](#92-トークン個人に紐づかないもの環境変数か-macos-のキーチェーン)）。
+- トークンを作り、**自分のターミナルで** `bash <skill>/sync/scripts/set-tokens.sh` を実行して保存する（既定はファイル `~/.config/ds-sync/tokens.env`。キーチェーンに保存したいなら `--store keychain`。エージェントやチャットには値を渡さない。[9.2](#92-トークン個人に紐づかないものファイルかキーチェーンか環境変数)）。
 - Notion を使うなら、インテグレーションを作り、データベースを置く親ページに接続して、その URL をエージェントに伝える（データベースはエージェントが `notion-setup` で作る）。
 - 各リポジトリに足りないもの（許容リスト・symbol graph など）を直す変更の commit・push を許可する（エージェントは許可なく commit・push しない）。
 - 定期実行の間隔を決め、エージェントの予約実行などを設定する。
@@ -699,7 +714,7 @@ REST API 用のプランアクセストークンは Code Connect の書き込み
 ### 10.5 外部のサービスとトークンを用意する
 
 9. **トークンを作る**：Figma のプランアクセストークンを 2 つ作る。REST API 用（`file_content:read`・`library_content:read`）が ds-sync の `FIGMA_TOKEN`。Figma CLI 用（Code Connect の書き込み）は、公開する人・環境の `FIGMA_ACCESS_TOKEN`（ds-sync は使わない）。Notion を使うなら内部インテグレーションのトークン（`NOTION_TOKEN`）。各リポジトリが private で、Mac の git の認証で clone できないなら `CHECKOUT_TOKEN`、Issue を使うなら `DS_SYNC_GITHUB_TOKEN`。
-10. **トークンを保存する**：自分のターミナルで `bash <skill>/sync/scripts/set-tokens.sh` を実行し、聞かれた項目に貼り付ける（macOS のキーチェーンに入る。[9.2](#92-トークン個人に紐づかないもの環境変数か-macos-のキーチェーン)）。値はエージェントに渡さない。`bash <skill>/sync/scripts/set-tokens.sh --status` で保存の有無を確かめられる。
+10. **トークンを保存する**：自分のターミナルで `bash <skill>/sync/scripts/set-tokens.sh` を実行し、聞かれた項目に貼り付ける（既定は `~/.config/ds-sync/tokens.env` にファイル 600・フォルダ 700 で入る。キーチェーンに入れたいなら `--store keychain`。[9.2](#92-トークン個人に紐づかないものファイルかキーチェーンか環境変数)）。値はエージェントに渡さず、このファイルもエージェントに読ませない。ファイルにするなら、ディスクの暗号化（FileVault）を使う。`bash <skill>/sync/scripts/set-tokens.sh --status` で保存の有無を確かめられる。
 11. **Notion**（使うとき）：親ページを作ってインテグレーションを接続し、`node <skill>/sync/ds-sync.mjs notion-setup --parent <親ページの URL>` でデータベースを作る（[9.3](#93-notion-に作るデータ項目出し先に-notion-を使うとき)。データソースの ID は `platforms.json` に書かれる）。
 12. 通信が許可リストで絞られている環境なら、api.figma.com・api.notion.com・github.com（と npm のレジストリ）を許可する。
 
@@ -713,7 +728,7 @@ REST API 用のプランアクセストークンは Code Connect の書き込み
 
 ### 10.7 定期的に回す
 
-18. エージェントの予約実行などで、スキルを定期的に動かす（例：毎時。スキルは `doctor` → `run` を呼ぶ）。トークンをキーチェーンに保存したなら、その Mac にログインしたまま（キーチェーンが開いたまま）にする（[9.2](#92-トークン個人に紐づかないもの環境変数か-macos-のキーチェーン)）。定期的に動かすのはこのスキルだけで、ほかに仕組みは要りません。`run` は変化が無ければ何も書かずにすぐ終わり、変化があれば変わったリポジトリだけを取り直して照合します。取ってきたリポジトリは `.platforms/<id>` に 1 つずつ置き換わるだけなので、回すほど増えていくことはありません。state は作業フォルダに残ります（commit しない）。全部見る日（`run --full`）と間隔は `PROJECT.md` に書きます。
+18. エージェントの予約実行などで、スキルを定期的に動かす（例：毎時。スキルは `doctor` → `run` を呼ぶ）。トークンをキーチェーンに保存したなら、その Mac にログインしたまま（キーチェーンが開いたまま）にする（ファイルか環境変数ならその必要はない。[9.2](#92-トークン個人に紐づかないものファイルかキーチェーンか環境変数)）。定期的に動かすのはこのスキルだけで、ほかに仕組みは要りません。`run` は変化が無ければ何も書かずにすぐ終わり、変化があれば変わったリポジトリだけを取り直して照合します。取ってきたリポジトリは `.platforms/<id>` に 1 つずつ置き換わるだけなので、回すほど増えていくことはありません。state は作業フォルダに残ります（commit しない）。全部見る日（`run --full`）と間隔は `PROJECT.md` に書きます。
 
 ## 11. カスタマイズの勘所
 
@@ -728,7 +743,7 @@ REST API 用のプランアクセストークンは Code Connect の書き込み
 | 照合の間隔 | スキルを動かすスケジュール（実行環境の機能）。ときどき `run --full` を混ぜる |
 | 「変化あり」の見方を変える | `lib/runner.mjs` の `decide`（と、各リポジトリの commit の読み方は `lib/checkout.mjs` の `localHead`・`remoteHead`） |
 | どのリポジトリを取り直すか | `lib/checkout.mjs` の `needsFetch` |
-| トークンの読み方・保存先 | `lib/tokens.mjs`（環境変数 → キーチェーン）と `scripts/set-tokens.sh` |
+| トークンの読み方・保存先 | `lib/tokens.mjs`（環境変数 → ファイル → キーチェーン。ファイルの場所は `DS_SYNC_TOKENS_FILE`）と `scripts/set-tokens.sh` |
 | 作業フォルダ・設定・状態の場所 | 環境変数 `DS_SYNC_HOME`・`DS_SYNC_CONFIG`・`DS_SYNC_STATE_DIR`（決まりは `lib/config.mjs`） |
 | run の要約の形 | `lib/runner.mjs`（標準出力） |
 | Notion を使わない・列を変える | 使わないなら NOTION_TOKEN を入れない（`run` は書かない）か `--no-notion`。列は `lib/notion.mjs` の `notionColumns`（作る列）と `rowFor`・書き込み部分（書く列）をそろえて直す（`test/notion-setup.mjs`・`test/outputs.mjs` の期待も直す） |
@@ -737,15 +752,31 @@ REST API 用のプランアクセストークンは Code Connect の書き込み
 | 許容リストの案の質を上げる | `scripts/draft-allowlist.mjs` の `KNOWN`・`TEMPLATE_FIXES` に、導入先の DS でよく出る props の理由を足す |
 | LLM の仕分けを足す（任意） | `run` の要約の後段（スキル）に足す。入力は `run` の標準出力か report の `issues` だけ、出力はコメントと許容リストの案だけにし、**判定（report・終了コード）に影響させない** |
 
+### 11.1 macOS 以外で動かす場合
+
+ds-sync は macOS で動かす前提です。Linux などでエージェントを動かすときに引っかかるのは、Swift の照合（コード側）とトークンの保存先です。
+
+**Swift の照合が symbol graph を読む理由**：Swift のコード側は、Swift のリポジトリに commit された symbol graph（`api/<Module>.symbols.json`）を読みます（`lib/code/swift-symbolgraph.mjs`）。symbol graph は Swift のコンパイラが作るもので、SwiftUI の部品を含むパッケージをコンパイルできる環境（SwiftUI が使える環境＝macOS と Xcode）でしか作れません。Linux の Swift（Docker のイメージを含む）には SwiftUI が無く、`import SwiftUI` でビルドが止まります。
+
+macOS 以外でエージェントを動かすときの選択肢：
+
+1. **symbol graph だけを macOS で作る**：照合は Linux などで動かし、symbol graph は Swift の部品を変えた人が Mac で作るか（`scripts/symbol-graph.sh`。[10.4](#104-各プラットフォームのリポジトリに置くもの)）、macOS の CI（例：GitHub Actions の macOS ランナー）で作って commit します。照合役は commit 済みのファイルを読むだけなので、照合そのものは Linux でも動きます。
+2. **Swift のコードをコンパイルせずに直接読む形に作り替える**：`lib/code/` に、tree-sitter-swift（出力のコード例を読むのにすでに使っている）で Swift のファイルから部品の public な `init` の引数・既定値の有無・enum の case を読む reader を足し、`platforms.json` の `codeCheck` で選べるようにします（`lib/code/index.mjs` の `READERS` に足す。返す形は 6.6 と同じ）。macOS が要らなくなる代わりに、コンパイラが解決していたもの（typealias、別のファイルの extension に書いた init、継承・プロトコルの既定の実装、マクロ）は読めず、**精度は下がります**。
+3. **macOS で動かす**（ds-sync の前提）。
+
+Docker の中で macOS を動かす方法（Docker-OSX など）は、macOS の利用許諾が Apple の機械の上でしか仮想環境での実行を認めていないので、Apple の機械以外では勧めません。Apple の機械があるなら、その Mac で直接動かすほうが簡単です。
+
+**トークン**：macOS 以外にはキーチェーンが無いので、ファイル（既定 `~/.config/ds-sync/tokens.env`。`set-tokens.sh` は macOS 以外でもファイルに保存できる）か環境変数を使います（[9.2](#92-トークン個人に紐づかないものファイルかキーチェーンか環境変数)）。
+
 ## 12. テスト・エージェントのスキル
 
 ### 12.1 含まれているテスト（fixture だけで動く）
 
-`npm ci --prefix <skill>/sync --ignore-scripts` の後、`npm test --prefix <skill>/sync` で全部を回します（配布元のリポジトリでは `npm ci --prefix skills/ds-sync/sync --ignore-scripts` → `npm test --prefix skills/ds-sync/sync`）。以下のファイルは `<skill>/sync/test/` にあります。作業フォルダの `platforms.json` も他のリポジトリも通信も要りません（設定は `test/fixtures/platforms.json` を `DS_SYNC_CONFIG` で読み、状態は一時フォルダに書く）。どのテストも `HOME` と `DS_SYNC_HOME` を一時フォルダに差し替え、キーチェーンを見ない設定（`DS_SYNC_KEYCHAIN=0`）で動くので（`test/isolate.mjs`）、本物の `~/ds-sync` もキーチェーンも読み書きしません。
+`npm ci --prefix <skill>/sync --ignore-scripts` の後、`npm test --prefix <skill>/sync` で全部を回します（配布元のリポジトリでは `npm ci --prefix skills/ds-sync/sync --ignore-scripts` → `npm test --prefix skills/ds-sync/sync`）。以下のファイルは `<skill>/sync/test/` にあります。作業フォルダの `platforms.json` も他のリポジトリも通信も要りません（設定は `test/fixtures/platforms.json` を `DS_SYNC_CONFIG` で読み、状態は一時フォルダに書く）。どのテストも `HOME`・`DS_SYNC_HOME`・`DS_SYNC_TOKENS_FILE` を一時フォルダに差し替え、キーチェーンを見ない設定（`DS_SYNC_KEYCHAIN=0`）で動くので（`test/isolate.mjs`）、本物の `~/ds-sync`・`~/.config/ds-sync`・キーチェーンを読み書きしません。
 
 | ファイル | 中身 |
 |---|---|
-| `test/tokens.mjs` | トークンの読み方：環境変数が先・無ければキーチェーン（`security` は差し替え）、ロックされているときの見分け、`doctor` が読んだ場所だけを出し値を出さないこと、`set-tokens.sh` の `--status`・`--delete`・端末が無いと止まる・macOS 以外で止まる（`security` と `uname` を差し替え。本物のキーチェーンには触らない） |
+| `test/tokens.mjs` | トークンの読み方：ファイルの形式（コメント・空行・引用符・`=` を含む値）、読む順（環境変数 → ファイル → キーチェーン。`security` は差し替え）、ロックされているときの見分け、ファイルの権限・持ち主・置き場所が悪いと `doctor` が要対応・`run` が警告、`doctor` が読んだ場所だけを出し値を出さないこと、`set-tokens.sh` のファイルへの保存（擬似端末で入力。ファイル 600・フォルダ 700、同じ名前の置き換え、空の入力で今の値を残す。python3 が無ければ飛ばす）・`--status`・`--delete`・端末が無いと止まる・macOS 以外ではキーチェーンだけ使えない（`security` と `uname` を差し替え。本物のキーチェーンには触らない） |
 | `test/notion-setup.mjs` | `notion-setup`：照合の書く列と作る列（`notionColumns`）が名前・種類まで一致すること、親ページの URL から ID を取り出す、送る定義、`platforms.json` に ID を書く（ほかの値は残す）、既にあると止まる・`--force`・`--add-columns`、トークンが無い・接続していないときの案内（fetch を差し替え） |
 | `test/home.mjs` | 場所の決まり：`DS_SYNC_HOME`（既定 `~/ds-sync`）で設定・状態・`.platforms`・`proposals` の場所が決まること、`~` の展開、`DS_SYNC_CONFIG`・`DS_SYNC_STATE_DIR` が優先すること、`dir` の絶対パス・相対パス（作業フォルダから）・`~`、`--repo` が最優先、許容リストの案が作業フォルダの `proposals/` に出ること |
 | `test/run-templates.mjs` | fixture（`test/fixtures/run-repo`、REST の応答の形の `rest-nodes.json`）で、テンプレートの書き方・判定の種類・許容リスト・ラチェット・`pr-check` の基準（作業フォルダの state、任意で git の commit と `--baseline-path`）・入れ子のレイヤー・imports・改名・設定ファイルが無い／ひな形のままのときの止まり方を確かめる |
@@ -870,7 +901,7 @@ process.exit(failed ? 1 : 0);
 - Notion への書き込みを定期の照合の役目にするか（しない場合は `run --no-notion`）。
 - 作業フォルダを既定（`~/ds-sync`）以外にするなら、その場所（実行環境の `DS_SYNC_HOME`）。
 
-**エージェントに任せないこと**（スキルに書いてある）：合否の判断、トークンの受け渡し（人が自分のターミナルで `set-tokens.sh` を実行してキーチェーンに入れるか、環境変数に入れる）、許可の無い commit・push・公開・Issue の起票、`figma connect unpublish`（版によって `--dry-run` でも実際に取り消すため）。
+**エージェントに任せないこと**（スキルに書いてある）：合否の判断、トークンの受け渡し（人が自分のターミナルで `set-tokens.sh` を実行してファイルかキーチェーンに入れるか、環境変数に入れる。エージェントはトークンのファイルを読まない）、許可の無い commit・push・公開・Issue の起票、`figma connect unpublish`（版によって `--dry-run` でも実際に取り消すため）。
 
 第 2 段階の見直し（対応表の意味、許容リストの理由が今も成り立つか、など）は、スキルの中で「参考」として分けて出します。要対応の件数・Notion の照合結果の列には混ぜません。
 
@@ -911,7 +942,7 @@ process.exit(failed ? 1 : 0);
 ds-sync は、同じ Mac でエージェントのスキルとして動かすことを前提にしています。配布物には CI のワークフローを入れていません。CI（GitHub Actions など）に載せるときは、次の点を押さえれば同じコマンドが動きます。
 
 - スキルのフォルダ（`skills/ds-sync/`）をジョブの中に置き、`npm ci --prefix <そこ>/sync --ignore-scripts` する。作業フォルダは `DS_SYNC_HOME` でジョブの中のフォルダを指し、`platforms.json` をそこに置く（または `DS_SYNC_CONFIG`）。
-- トークンは CI の secret から環境変数（9.2）に渡す（キーチェーンは使わない。`DS_SYNC_KEYCHAIN=0` にしておくとよい）。macOS 以外のランナーでも照合はできる（Swift の symbol graph は commit 済みのものを読むだけ）。
+- トークンは CI の secret から環境変数（9.2）に渡す（ファイルもキーチェーンも使わない。`DS_SYNC_KEYCHAIN=0` にしておくとよい）。macOS 以外のランナーでも照合はできる（Swift の symbol graph は commit 済みのものを読むだけ）。
 - ジョブが終わると作業フォルダは消えるので、そのままでは毎回が初回の扱いになる（全部を照合し、今あるずれはすべて「増えた」。Notion は同期キーで差分を更新するので困らない）。前回と比べたいなら、`state/` を CI のキャッシュなどでジョブの間に引き継ぐ。
 - GitHub Actions では、`GITHUB_STEP_SUMMARY` があれば結果をジョブの Summary にも書き、`GITHUB_OUTPUT` があれば `poll` の `changed=…`・`checkout-platforms.mjs` の `repo_args=…` も書く。無ければ標準出力だけ。
 - 照合するリポジトリ自身の checkout を使うなら、`platforms.json` のそのプラットフォームの `dir` にその場所（絶対パス）を書くか、`--repo <id>=<dir>` で渡す（動いているリポジトリかどうかを ds-sync は見ない）。
