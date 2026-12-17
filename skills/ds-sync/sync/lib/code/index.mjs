@@ -1,15 +1,17 @@
-// One entry point for the code side of every platform. Each reader asks the language's own
-// compiler (TypeScript checker, Swift symbol graph) for a component's API and returns the same
-// shape, so the rules in check.mjs do not depend on the language:
+// One entry point for the code side of every platform. Each reader reads a component's API (the
+// TypeScript checker; for Swift the source with tree-sitter-swift, or a committed symbol graph)
+// and returns the same shape, so the rules in check.mjs do not depend on the language:
 //   { [templateId]: { status: "ok" | "missing" | "no-export" | "not-component" | "unresolved",
 //                     props: { [argument]: Set<value> | null }, indexed, reason? } }
 import path from "node:path";
 import { readTypeScript } from "./typescript.mjs";
 import { readSwiftSymbolGraph } from "./swift-symbolgraph.mjs";
+import { readSwiftSource } from "./swift-source.mjs";
 import { checkSwiftImports, checkTypeScriptImports } from "./imports.mjs";
 
 const READERS = {
   typescript: (repoDir, targets) => readTypeScript(repoDir, targets),
+  "swift-source": (repoDir, targets, platform) => readSwiftSource(repoDir, targets, platform),
   "swift-symbolgraph": (repoDir, targets, platform) => readSwiftSymbolGraph(repoDir, targets, platform),
 };
 
@@ -30,6 +32,7 @@ export function readCodeApi(platform, repoDir, targets) {
 
 const IMPORT_READERS = {
   typescript: (repoDir, templates) => checkTypeScriptImports(repoDir, templates),
+  "swift-source": (repoDir, templates, platform) => checkSwiftImports(repoDir, templates, platform),
   "swift-symbolgraph": (repoDir, templates, platform) => checkSwiftImports(repoDir, templates, platform),
 };
 

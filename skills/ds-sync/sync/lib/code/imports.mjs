@@ -7,7 +7,9 @@
 //     with the repository's tsconfig, `paths` included), and each imported name must be an export
 //     of that module (TypeScript's checker, so `export * from` and re-exports count).
 //   SwiftUI: `import <Module>` must name the module of the symbol graph, a product or target of
-//     Package.swift, or an Apple framework.
+//     Package.swift (or a folder of Sources/, a target's default path), or an Apple framework.
+//     When nothing tells the repository's own module names (no symbol graph, no Package.swift, no
+//     Sources/), a module that is not an Apple framework is only noted (import_unresolved).
 import fs from "node:fs";
 import path from "node:path";
 import ts from "typescript";
@@ -136,9 +138,11 @@ export function checkTypeScriptImports(repoDir, templates) {
 // Modules every Apple platform has; a template may import them besides the package's own module.
 const APPLE = new Set(["SwiftUI", "Foundation", "UIKit", "AppKit", "Combine", "CoreGraphics", "CoreText", "CoreImage", "Observation", "Charts", "MapKit", "PhotosUI", "AVKit", "WebKit", "Swift"]);
 
-/** The modules a Swift template may import: the symbol graph's module, Package.swift's products and targets, Apple's frameworks. */
+/** The modules a Swift template may import: the symbol graph's module, Package.swift's products and targets, Sources/'s folders, Apple's frameworks. */
 export function swiftModules(repoDir, platform) {
   const names = new Set(APPLE);
+  const sources = path.join(repoDir, "Sources");
+  if (fs.existsSync(sources)) for (const e of fs.readdirSync(sources, { withFileTypes: true })) if (e.isDirectory()) names.add(e.name);
   const graph = platform.symbolGraph ? path.join(repoDir, platform.symbolGraph) : null;
   if (graph && fs.existsSync(graph)) {
     const m = JSON.parse(fs.readFileSync(graph, "utf8")).module?.name;
@@ -151,15 +155,17 @@ export function swiftModules(repoDir, platform) {
 
 export function checkSwiftImports(repoDir, templates, platform) {
   const known = swiftModules(repoDir, platform);
+  const ownKnown = [...known].some((m) => !APPLE.has(m));
   const out = {};
   for (const t of templates) {
     const problems = [];
+    const unresolved = [];
     for (const line of importsOf(t)) {
       const m = /^\s*(?:@\w+\s+)*import\s+(?:(?:struct|class|enum|protocol|typealias|func|let|var)\s+)?([A-Za-z_]\w*)/.exec(line);
       if (!m) problems.push({ statement: line, module: line });
-      else if (!known.has(m[1])) problems.push({ statement: line.trim(), module: m[1] });
+      else if (!known.has(m[1])) (ownKnown ? problems.push({ statement: line.trim(), module: m[1] }) : unresolved.push(m[1]));
     }
-    if (problems.length) out[t.nodeId] = { problems, unresolved: [] };
+    if (problems.length || unresolved.length) out[t.nodeId] = { problems, unresolved: [...new Set(unresolved)] };
   }
   return out;
 }

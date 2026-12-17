@@ -109,6 +109,7 @@ export async function doctor({ syncDir, args = [], env = process.env, offline = 
     for (const p of config.platforms) {
       if (!p.figmaConfig) missing.push(`${p.id}: figmaConfig`);
       if (p.codeCheck === "swift-symbolgraph" && !p.symbolGraph) missing.push(`${p.id}: symbolGraph`);
+      if (p.codeCheck === "swift-source" && p.minimumAccessLevel && !["private", "fileprivate", "internal", "package", "public", "open"].includes(p.minimumAccessLevel)) missing.push(`${p.id}: minimumAccessLevel（Swift のアクセスレベル）`);
     }
     if (missing.length) add("ng", "platforms.json", `足りない項目: ${missing.join("、")}`, { fix: `${readme("4.1")} を見て書き足す` });
     else add("ok", "platforms.json", `${configPath(env)}（プラットフォーム ${config.platforms.length} 件: ${config.platforms.map((p) => p.id).join("・")}）`);
@@ -140,7 +141,7 @@ export async function doctor({ syncDir, args = [], env = process.env, offline = 
         const figmaConfig = p.figmaConfig ?? "figma.config.json";
         if (!fs.existsSync(path.join(dir, figmaConfig))) missing.push(figmaConfig);
         if (p.codeCheck === "swift-symbolgraph" && p.symbolGraph && !fs.existsSync(path.join(dir, p.symbolGraph))) missing.push(p.symbolGraph);
-        if (missing.length) add("ng", name, `${dir} に ${missing.join("・")} が無い`, { fix: p.codeCheck === "swift-symbolgraph" ? `figma.config.json を置く。symbol graph は Mac で scripts/symbol-graph.sh（スキルの ${path.join(templatesDir, "swift", "scripts")} からそのリポジトリに写したもの）を実行して作り、commit する（${readme("10.4")}）` : `figma.config.json を置く（${readme("10.4")}）` });
+        if (missing.length) add("ng", name, `${dir} に ${missing.join("・")} が無い`, { fix: p.codeCheck === "swift-symbolgraph" ? `figma.config.json を置く。symbol graph は Mac で scripts/symbol-graph.sh（スキルの ${path.join(templatesDir, "swift", "scripts")} からそのリポジトリに写したもの）を実行して作り、commit する（${readme("10.4")}）。codeCheck を swift-source にすれば symbol graph は要らない` : `figma.config.json を置く（${readme("10.4")}）` });
         else add("ok", name, `手元: ${dir}`);
         if (p.allowlist && !fs.existsSync(path.join(dir, p.allowlist)))
           add("ng", `許容リスト ${p.id}`, `${p.allowlist} が無い（空として照合する）`, { fix: `スキルの ${path.join(templatesDir, "allowlist.json")} をその場所にコピーする`, required: false });

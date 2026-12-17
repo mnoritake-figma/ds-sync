@@ -28,8 +28,7 @@
       "repo": "<owner/SwiftUI のリポジトリ>",
       "figmaConfig": "figma.config.json",
       "allowlist": "ds-sync.allow.json",
-      "codeCheck": "swift-symbolgraph",
-      "symbolGraph": "api/<Swift のモジュール名>.symbols.json"
+      "codeCheck": "swift-source"
     }
   ]
 }

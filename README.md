@@ -181,8 +181,9 @@ node <skill>/sync/ds-sync.mjs run（macOS で。作業フォルダ DS_SYNC_HOME 
       "repo": "owner/repo",              // そのリポジトリ（取得・Issue の起票先）
       "figmaConfig": "figma.config.json",// Code Connect の設定（include・label・language など）
       "allowlist": "ds-sync.allow.json", // 許容リストの場所（リポジトリからの相対パス）
-      "codeCheck": "typescript",         // コード側の読み方。"typescript" か "swift-symbolgraph"
-      "symbolGraph": "api/X.symbols.json",// swift-symbolgraph のときだけ。commit してある symbol graph
+      "codeCheck": "typescript",         // コード側の読み方。"typescript"、SwiftUI は "swift-source"（既定。ソースを直接読む）か "swift-symbolgraph"
+      "symbolGraph": "api/X.symbols.json",// swift-symbolgraph のときだけ。commit してある symbol graph（swift-source では要らない）
+      "minimumAccessLevel": "public",    // swift-source のときだけ。任意。読む init のアクセスレベルの下限（既定 public。アプリの中の部品なら internal）
       "dir": "~/src/react-ds"            // 任意。手元に clone してあるときの場所（絶対パスか、作業フォルダからの相対パス。~ も使える）
     }
   ],
@@ -206,7 +207,7 @@ node <skill>/sync/ds-sync.mjs run（macOS で。作業フォルダ DS_SYNC_HOME 
 | `figma.config.json` | Code Connect の設定。`include` に一致するファイルがテンプレートとして集められる |
 | テンプレート（`*.figma.ts` など） | 先頭のコメントの `url=`（Figma のノード）・`component=`（コードの部品名）・`source=`（コードのファイル）と、`export default` の本体。ds-sync はこれを CLI で読む。**コード側まで照合するのは**、`source=` が `https://github.com/<platforms.json の repo>/blob/<ブランチ>/<パス>` の形でそのファイルがあり、コード例の一番外側の要素が `component=` の部品のときだけ（それ以外は Figma ↔ テンプレートだけを照合する） |
 | 許容リスト | [8. 許容リスト](#8-許容リスト)。ひな形はスキルの [`templates/allowlist.json`](skills/ds-sync/templates/allowlist.json) |
-| Swift の場合：symbol graph（`api/<Module>.symbols.json`） | Mac で `scripts/symbol-graph.sh`（スキルの [`templates/swift/scripts/`](skills/ds-sync/templates/swift/scripts/) から写したもの）を実行し、`swift package dump-symbol-graph` を絞ったもの。Swift の部品を変えたら作り直して commit する。ds-sync はこれを読むだけ |
+| Swift の場合（`codeCheck` が `swift-symbolgraph` のときだけ。既定の `swift-source` では要らない）：symbol graph（`api/<Module>.symbols.json`） | Mac で `scripts/symbol-graph.sh`（スキルの [`templates/swift/scripts/`](skills/ds-sync/templates/swift/scripts/) から写したもの）を実行し、`swift package dump-symbol-graph` を絞ったもの。Swift の部品を変えたら作り直して commit する。ds-sync はこれを読むだけ |
 
 ### 4.3 `state/figma-snapshot.json`（形式 2）
 
@@ -370,6 +371,7 @@ CI で動かすときだけ使う環境変数は [15](#15-ci-で使う場合の�
 │  ├─ code/
 │  │  ├─ index.mjs          コード側の入り口。codeCheck の種類ごとに reader を選ぶ
 │  │  ├─ typescript.mjs     TypeScript の型チェッカーで props を読む（React・RN）
+│  │  ├─ swift-source.mjs   Swift のソースを tree-sitter-swift で読み、init の引数・enum の case を読む（SwiftUI の既定）
 │  │  ├─ swift-symbolgraph.mjs  symbol graph から init の引数・enum の case を読む（SwiftUI）
 │  │  └─ imports.mjs        テンプレートの imports が実在するか（TS のモジュール解決 / Swift のモジュール名）
 │  ├─ check.mjs             判定（ルール）・文言・ラチェット（issueKey・regressions）
@@ -426,6 +428,7 @@ CI で動かすときだけ使う環境変数は [15](#15-ci-で使う場合の�
 - 対象は、`source=` がそのプラットフォームの `repo` の GitHub の URL で、ファイルがあり、出力の一番外側の要素が `component=` のテンプレート（`lib/templates.mjs` の `buildManifest`）。`source=` が別のリポジトリを指していると、コードは照合しない。
 - `index.mjs` の `READERS` が、`platforms.json` の `codeCheck` で reader を選ぶ。どの reader も同じ形を返す：`{ [templateId]: { status, props: { [名前]: Set<値> | null }, required, functions, own, signatures, … } }`。
 - `typescript.mjs`：テンプレートの `source=` のファイルを TypeScript のプログラムとして読み、`component=` の部品の props の型を型チェッカーで解決する。props ごとに、省略できるか、受け付ける値（文字列・数値・boolean の union）、関数型か、リポジトリで宣言したものか（node_modules から継承したものでないか）、union のメンバー（判別共用体）を読む。型を読むには、そのリポジトリの依存（`npm ci`）が入っている必要がある（入っていなければ `code_unresolved` の参考になり、誤検出はしない）。
+- `swift-source.mjs`（SwiftUI の既定）：ビルドせずに、テンプレートの `source=` のファイル（無ければ、同じモジュールのうち部品の名前を含むファイルだけ）を tree-sitter-swift で読み、symbol graph の reader と同じ形を返す。読めないもの（マクロ、別のモジュールのクラスの継承、別のモジュールの型）は `code_unresolved` の参考にする。中身と限界はファイルの先頭のコメント。
 - `swift-symbolgraph.mjs`：symbol graph から、部品の型の public な `init` の引数ラベル・既定値の有無（宣言の ` = …`）・引数の型（enum ならその case、typealias はたどる、クロージャか）を読む。
 - `imports.mjs`：テンプレートの `imports` を、React・RN はリポジトリと同じモジュール解決（package.json の types / main、`figma.config.json` の `importPaths`、tsconfig の `paths`）で探し、名前がその export にあるかを型チェッカーで確かめる。Swift はモジュール名を確かめる。
 
@@ -544,7 +547,7 @@ node <skill>/sync/ds-sync.mjs run               # 変化があれば照合し、
 | git | 2.31 以上か（`CHECKOUT_TOKEN` を引数ではなく環境変数で git に渡すため。[9.2](#92-トークン個人に紐づかないものファイルかキーチェーンか環境変数)） |
 | 場所の環境変数 | `DS_SYNC_HOME`・`DS_SYNC_CONFIG`・`DS_SYNC_STATE_DIR`・`DS_SYNC_TOKENS_FILE` が相対パスなら要対応（絶対パスか `~` にする。[5](#5-コマンドと環境変数)） |
 | 作業フォルダ | `DS_SYNC_HOME`（既定 `~/ds-sync`）があるか。無ければ作り方（`mkdir -p ~/ds-sync && cp <skill>/sync/platforms.example.json ~/ds-sync/platforms.json`）を出す |
-| platforms.json | あるか、ひな形の値が残っていないか、必須の項目（fileKey・各プラットフォームの id・name・repo・figmaConfig・codeCheck、swift-symbolgraph なら symbolGraph） |
+| platforms.json | あるか、ひな形の値が残っていないか、必須の項目（fileKey・各プラットフォームの id・name・repo・figmaConfig・codeCheck、swift-symbolgraph なら symbolGraph。swift-source では要らない） |
 | 依存 | `npm ci --prefix <skill>/sync` で入るもの（@figma/code-connect・typescript・tree-sitter・tree-sitter-swift） |
 | 各リポジトリ | `--repo`・`dir`・`.platforms/<id>` のどれかが手元にあるか。あれば figma.config.json・許容リスト・（Swift なら）symbol graph・（TypeScript なら）node_modules。無ければ `git ls-remote` で取得できるか |
 | トークン | FIGMA_TOKEN（必須）があるか、どこから読んだか（環境変数／ファイル／キーチェーン）。無ければ set-tokens.sh の実行のしかたを出す。トークンのファイルを本人以外が読める（ファイルかフォルダにグループ・その他の読み取り権限がある）・持ち主が本人でない・作業フォルダの中にあるときは要対応（直し方 `chmod 600`・`chmod 700`）。キーチェーンがロックされていて読めないときはその旨。Notion はトークンとデータソースの ID（環境変数か platforms.json）の両方があるか、両方ないか（片方だけなら直し方：set-tokens.sh か notion-setup）。CHECKOUT_TOKEN・DS_SYNC_GITHUB_TOKEN は有無だけ |
@@ -723,14 +726,14 @@ REST API 用のプランアクセストークンは Code Connect の書き込み
    mkdir -p ~/ds-sync && cp -n <skill>/sync/platforms.example.json ~/ds-sync/platforms.json
    ```
    （`cp -n` は、既にある platforms.json を上書きしない）
-4. `~/ds-sync/platforms.json` を書く（[4.1](#41-platformsjson設定の中心)）：Figma の `fileKey`・`fileUrl`、照合から外すページ（`skipPages`）、プラットフォームごとの `id`・`name`・`repo`・`figmaConfig`・`allowlist`・`codeCheck`（SwiftUI なら `symbolGraph`）。使わないプラットフォームは消す。各リポジトリは `run` が `~/ds-sync/.platforms/<id>` に GitHub の main を取ってくる。手元に clone してあるものを使うなら、そのプラットフォームに `"dir"`（絶対パスか、作業フォルダからの相対パス）を書く。
+4. `~/ds-sync/platforms.json` を書く（[4.1](#41-platformsjson設定の中心)）：Figma の `fileKey`・`fileUrl`、照合から外すページ（`skipPages`）、プラットフォームごとの `id`・`name`・`repo`・`figmaConfig`・`allowlist`・`codeCheck`（SwiftUI は `swift-source`。`swift-symbolgraph` にするなら `symbolGraph` も）。使わないプラットフォームは消す。各リポジトリは `run` が `~/ds-sync/.platforms/<id>` に GitHub の main を取ってくる。手元に clone してあるものを使うなら、そのプラットフォームに `"dir"`（絶対パスか、作業フォルダからの相対パス）を書く。
 5. `PROJECT.md` を作業フォルダにコピーし、決めた値（対象・照合の間隔・結果の出し先・トークン）を書く（任意）。
 
 ### 10.4 各プラットフォームのリポジトリに置くもの
 
 6. `figma.config.json`（Code Connect の設定）とテンプレートを置き、`@figma/code-connect` を devDependencies に入れる（`<skill>/sync/package.json` と同じバージョン）。コード側まで照合するには、テンプレートの `source=` を `https://github.com/<platforms.json の repo>/blob/<ブランチ>/<パス>` の形にする（[4.2](#42-各リポジトリにあるもの)）。すでにテンプレートがあるリポジトリなら、そのまま使えます。
 7. 許容リストを置く：`<skill>/templates/allowlist.json` を `platforms.json` の `allowlist` の場所にコピーする（最初は空のまま）。
-8. **SwiftUI** のリポジトリは、`<skill>/templates/swift/scripts/` の `symbol-graph.sh`（実行権限を付ける）と `swift-code-connect.cjs` を `scripts/` に置く。Mac で `scripts/symbol-graph.sh <Module>` を実行し、できた `api/<Module>.symbols.json` を main に commit する。**以後、Swift の部品（公開 API）を変えたら、そのたびに Swift のリポジトリでこのスクリプトを実行して symbol graph を作り直し、commit する**（ds-sync はこのファイルを読むだけ）。Code Connect の parse・publish は `npx figma connect …` の代わりに `node scripts/swift-code-connect.cjs connect …` で行う。
+8. **SwiftUI** のリポジトリは、`codeCheck` が既定の `swift-source` なら symbol graph は要らない（以下の symbol graph の手順は `swift-symbolgraph` のときだけ）。`<skill>/templates/swift/scripts/` の `symbol-graph.sh`（実行権限を付ける）と `swift-code-connect.cjs` を `scripts/` に置く。Mac で `scripts/symbol-graph.sh <Module>` を実行し、できた `api/<Module>.symbols.json` を main に commit する。**以後、Swift の部品（公開 API）を変えたら、そのたびに Swift のリポジトリでこのスクリプトを実行して symbol graph を作り直し、commit する**（ds-sync はこのファイルを読むだけ）。Code Connect の parse・publish は `npx figma connect …` の代わりに `node scripts/swift-code-connect.cjs connect …` で行う（こちらは `swift-source` でも使う）。
 
 ### 10.5 外部のサービスとトークンを用意する
 
@@ -783,7 +786,7 @@ ds-sync は macOS で動かす前提です。Linux などでエージェント�
 macOS 以外でエージェントを動かすときの選択肢：
 
 1. **symbol graph だけを macOS で作る**：照合は Linux などで動かし、symbol graph は Swift の部品を変えた人が Mac で作るか（`scripts/symbol-graph.sh`。[10.4](#104-各プラットフォームのリポジトリに置くもの)）、macOS の CI（例：GitHub Actions の macOS ランナー）で作って commit します。照合役は commit 済みのファイルを読むだけなので、照合そのものは Linux でも動きます。
-2. **Swift のコードをコンパイルせずに直接読む形に作り替える**：`lib/code/` に、tree-sitter-swift（出力のコード例を読むのにすでに使っている）で Swift のファイルから部品の public な `init` の引数・既定値の有無・enum の case を読む reader を足し、`platforms.json` の `codeCheck` で選べるようにします（`lib/code/index.mjs` の `READERS` に足す。返す形は 6.6 と同じ）。macOS が要らなくなる代わりに、コンパイラが解決していたもの（typealias、別のファイルの extension に書いた init、継承・プロトコルの既定の実装、マクロ）は読めず、**精度は下がります**。
+2. **Swift のコードをコンパイルせずに直接読む**（`codeCheck: "swift-source"`。既定。`lib/code/swift-source.mjs`）：`lib/code/` に、tree-sitter-swift（出力のコード例を読むのにすでに使っている）で Swift のファイルから部品の public な `init` の引数・既定値の有無・enum の case を読む reader を足し、`platforms.json` の `codeCheck` で選べるようにします（`lib/code/index.mjs` の `READERS` に足す。返す形は 6.6 と同じ）。macOS が要らなくなる代わりに、コンパイラが解決していたもの（typealias、別のファイルの extension に書いた init、継承・プロトコルの既定の実装、マクロ）は読めず、**精度は下がります**。
 3. **macOS で動かす**（ds-sync の前提）。
 
 Docker の中で macOS を動かす方法（Docker-OSX など）は、macOS の利用許諾が Apple の機械の上でしか仮想環境での実行を認めていないので、Apple の機械以外では勧めません。Apple の機械があるなら、その Mac で直接動かすほうが簡単です。
@@ -803,7 +806,7 @@ Docker の中で macOS を動かす方法（Docker-OSX など）は、macOS の�
 | `test/home.mjs` | 場所の決まり：`DS_SYNC_HOME`（既定 `~/ds-sync`）で設定・状態・`.platforms`・`proposals` の場所が決まること、`~` の展開、`DS_SYNC_CONFIG`・`DS_SYNC_STATE_DIR` が優先すること、`dir` の絶対パス・相対パス（作業フォルダから）・`~`、`--repo` が最優先、場所の環境変数の相対パスの見分け、許容リストの案が作業フォルダの `proposals/` に出ること（案に入れなかった orphan の件数と部品の名前も）、ひな形（`templates/`）がスキルのフォルダにあること |
 | `test/run-templates.mjs` | fixture（`test/fixtures/run-repo`、REST の応答の形の `rest-nodes.json`）で、テンプレートの書き方・判定の種類・許容リスト・ラチェット・`pr-check` の基準（作業フォルダの state、任意で git の commit と `--baseline-path`）・入れ子のレイヤー・imports・改名・設定ファイルが無い／ひな形のままのときの止まり方を確かめる |
 | `test/outputs.mjs` | ネットワークを使わずに（fetch を差し替えて）、Figma REST（snapshot・短い間隔の確認・`skipPages`）、Notion の行（9.3 の列・同期キー）、Issue の起票・更新・クローズ、公開ログの読み取りを確かめる |
-| `test/swift-code.mjs` | Swift の symbol graph の読み取り（fixture の `SampleDS.symbols.json`） |
+| `test/swift-code.mjs` | Swift の symbol graph の読み取り（fixture の `SampleDS.symbols.json`）と、ソースの読み取り（fixture の `swift-source/`。同じ API を書いたソースで、両方の reader の結果が一致すること、memberwise init・`#if`・マクロ・継承・プロトコルの extension） |
 | `test/commands.mjs` | `doctor`（作業フォルダの有無と作り方・git の版・場所の環境変数の相対パス・設定・依存・環境変数・通信の見分け・各リポジトリ）、run の前の確認（キーチェーンがロックされているときはその旨）と `run`（初回は全部見る・変化が無ければ止まって state のファイルを 1 つも書き換えない・`--full`・Figma の公開や commit の変化・要約は標準出力だけ（`run-summary.json` のようなファイルは書かない）・増えたずれと解消したずれ・作業フォルダに `state/`・`.platforms/` を作る・変わったリポジトリだけを取り直す（手元に無い・commit が違う・main を読めない・中身が変えられている）・Notion・終了コード）。fetch と git を差し替え、状態は一時フォルダに書く。トークンの値が出力に出ないことも確かめる。`notion`・`issues` をコマンドとして呼び、読み込めることも確かめる |
 | `test/checkout.mjs` | 各リポジトリの取得（git を差し替える）：成功したら置き換わる・失敗しても前回の取得分が残る・取得の前に `<id>.tmp-*` の残りを消す・`--pair-branch`、git の認証（パスワードの入力を待たない、`CHECKOUT_TOKEN` を `GITHUB_TOKEN` より先に使う、トークンは引数に無く（平文も base64 も）環境の `GIT_CONFIG_VALUE_n` にある、呼び出し側の環境と混ぜても消えない）、git が失敗したときの例外（サブコマンド・URL・終了コード・伏せた stderr だけ）、偽の git と、ローカルの bare リポジトリに向けた本物の git で `run`（コマンド）と `checkout-platforms.mjs` を失敗させても出力にトークンが出ないこと、`run` のロック（作業フォルダに置く、動いている run があれば 2、古いロック（プロセスが無い・開始から時間が経ちすぎた）は引き継ぐ） |
 

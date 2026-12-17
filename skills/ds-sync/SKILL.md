@@ -50,7 +50,8 @@ description: Figma のライブラリの部品・Code Connect のテンプレー
 ## 前提
 
 - macOS で動かす（毎回同じ Mac で動かす想定。作業フォルダの state がそこに残る）。
-- Node.js 20 以上と git（2.31 以上）。Swift を照合する場合は Xcode と jq も要る（symbol graph を作るスクリプトが使う）。
+- Node.js 20 以上と git（2.31 以上）。Swift のコードは既定（`codeCheck: "swift-source"`）ではソースを直接読むので、Xcode も symbol graph も要らない。
+  `swift-symbolgraph` にした場合だけ、Xcode と jq が要る（symbol graph を作るスクリプトが使う）。
 - 依存がスキルのフォルダに入っている：`npm ci --prefix <skill>/sync --ignore-scripts`
   （入っていなければ実行してよい。スキルを更新してフォルダが入れ替わったときも入れ直す）。
 - 作業フォルダに `platforms.json` がある。無ければ「C. 初回セットアップ」（定期の照合なら、要対応を報告して止まる）。
@@ -60,7 +61,7 @@ description: Figma のライブラリの部品・Code Connect のテンプレー
 - 照合するプラットフォームのリポジトリは、`run` が `.platforms/<id>` に取ってくる（GitHub の main。前回の
   取得分と commit が同じなら取り直さない）。手元に clone してあるものを使うなら、`platforms.json` の `dir`
   （絶対パスか、作業フォルダからの相対パス）か、コマンドの `--repo <id>=<dir>` で渡す。
-- Swift のコードは、Swift のリポジトリに commit された symbol graph から読む。Swift の部品の公開 API を
+- `codeCheck` が `swift-symbolgraph` の場合だけ：Swift のコードは、Swift のリポジトリに commit された symbol graph から読む。Swift の部品の公開 API を
   変えたときは、Swift のリポジトリで symbol graph を作るスクリプトを実行して作り直してから照合する
   （作り直したファイルの commit は人の許可を得てから）。定期の照合では作り直さず、commit 済みのものを使う。
 - 上の条件がそろっているかは `node <skill>/sync/ds-sync.mjs doctor` で確かめられる（`--offline` で通信の確認を飛ばす）。
@@ -177,7 +178,7 @@ description: Figma のライブラリの部品・Code Connect のテンプレー
 （定期の照合として起動されたときはここに入らない）。各段で、エージェントが実行してよいものと、人に頼むものを分ける。
 
 1. **前提と依存**：macOS か、Node.js 20 以上と git（2.31 以上）があるかを確かめる（`node --version`・`git --version`）。
-   Swift のプラットフォームがあるなら Xcode と jq も（`xcode-select -p`・`jq --version`）。足りなければ入れ方を伝える。
+   Swift のプラットフォームを `swift-symbolgraph` で照合するなら Xcode と jq も（`xcode-select -p`・`jq --version`。既定の `swift-source` なら要らない）。足りなければ入れ方を伝える。
    依存を入れる：`npm ci --prefix <skill>/sync --ignore-scripts`（エージェントが実行してよい）。
 2. **作業フォルダ**：
    `mkdir -p "${DS_SYNC_HOME:-$HOME/ds-sync}" && cp -n <skill>/sync/platforms.example.json "${DS_SYNC_HOME:-$HOME/ds-sync}/platforms.json"`
@@ -187,8 +188,8 @@ description: Figma のライブラリの部品・Code Connect のテンプレー
    - Figma のライブラリのファイルの URL → `https://www.figma.com/design/<fileKey>/…` から `fileKey` を取り出し、
      `fileUrl` は `https://www.figma.com/design/<fileKey>`。照合から外すページ（既定 `["Icons"]`）。
    - プラットフォームごとに：GitHub のリポジトリ（`owner/name`）、表示名（Notion の列名になる）、コードの読み方
-     （React・React Native は `typescript`、SwiftUI は `swift-symbolgraph`）、`figma.config.json` の場所、
-     許容リストの場所（既定 `ds-sync.allow.json`）、Swift なら symbol graph の場所（`api/<Module>.symbols.json`）。
+     （React・React Native は `typescript`、SwiftUI は `swift-source`）、`figma.config.json` の場所、
+     許容リストの場所（既定 `ds-sync.allow.json`）。Swift を `swift-symbolgraph` で読むときだけ symbol graph の場所（`api/<Module>.symbols.json`）。
      手元に clone してあるものを使うなら `dir`。使わないプラットフォームはひな形から消す。
    - `<…>` が残っていないことを確かめる（残っていると ds-sync は止まる）。
 4. **各リポジトリを確かめる**：`node <skill>/sync/ds-sync.mjs doctor --offline` で、手元にあるリポジトリのファイルが
@@ -200,7 +201,7 @@ description: Figma のライブラリの部品・Code Connect のテンプレー
    - テンプレートが「パーサーを使わない形式」（`figma.code` を返す JavaScript／TypeScript）か。
    - 先頭のコメントの `source=` が `https://github.com/<platforms.json の repo>/blob/<ブランチ>/<パス>` の形か
      （違うとコード側を照合しない）。`figma.config.json` の `include` にテンプレートが入っているか。
-   - 許容リストがあるか（無ければ `<skill>/templates/allowlist.json` をコピーする案を出す）。Swift なら symbol graph が
+   - 許容リストがあるか（無ければ `<skill>/templates/allowlist.json` をコピーする案を出す）。Swift を `swift-symbolgraph` で読むなら symbol graph が
      commit されているか（無ければ `<skill>/templates/swift/scripts/` の `symbol-graph.sh` と `swift-code-connect.cjs` を
      そのリポジトリの `scripts/` に写し、Mac で `scripts/symbol-graph.sh <Module>` を実行して作る案を出す）。
    - 足りないものは、直し方と変更の案を示す。リポジトリへの commit・push・PR は人の許可を得てから。

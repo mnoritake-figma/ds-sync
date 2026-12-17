@@ -1,8 +1,12 @@
-// Swift code ↔ template checks, read through the compiler's symbol graph.
+// Swift code ↔ template checks: the source reader (swift-source, tree-sitter-swift, the default)
+// and the symbol graph reader (swift-symbolgraph).
 //
 // The symbol graph reader against a fixture in the compiler's output format (fixtures/SampleDS.symbols.json):
 // typealiases, optional types, external labels, unlabelled arguments, closures, arrays, cases with
-// associated values, a type with no public init. Runs anywhere (no Swift needed).
+// associated values, a type with no public init. The source reader against the same API written as
+// Swift source (fixtures/swift-source/Sources/SampleDS): both readers must return the same. Then
+// what only the source reader has to work out itself (fixtures/swift-source/Sources/SampleKit):
+// the memberwise init, #if, macros, inherited inits, protocol extensions. Runs anywhere (no Swift needed).
 //
 // To check your own Swift repository the way a developer changes it (edit the code, rebuild the
 // symbol graph on macOS with scripts/symbol-graph.sh, and see that ds-sync reports the change),
@@ -11,6 +15,10 @@
 import "./isolate.mjs";
 import { checkRequired } from "../lib/check.mjs";
 import { readSwiftSymbolGraph } from "../lib/code/swift-symbolgraph.mjs";
+import { readSwiftSource } from "../lib/code/swift-source.mjs";
+import { checkSwiftImports } from "../lib/code/imports.mjs";
+import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -66,6 +74,54 @@ console.log("■ symbol graph の読み取り（fixture）");
   record("クロージャ型の引数（action）は関数として読む", r.SampleTag.info?.action?.function === true && r.SampleTag.info?.label?.function === false, r.SampleTag.info);
   const missing = readSwiftSymbolGraph(here, [target("SampleTag")], { symbolGraph: "fixtures/none.json" });
   record("symbol graph が無ければ unresolved（理由つき）", missing.SampleTag.status === "unresolved" && !!missing.SampleTag.reason, missing.SampleTag);
+}
+
+// ── source reader ───────────────────────────────────────────────────────────────────
+console.log("\n■ ソースの読み取り（swift-source、fixture）");
+{
+  const repo = path.join(here, "fixtures", "swift-source");
+  const ds = (name, file = "SampleTag.swift") => ({ id: name, file: path.join(repo, "Sources", "SampleDS", file), name });
+  const names = ["SampleTag", "SampleChip", "SampleBadge", "Nope"];
+  const graph = readSwiftSymbolGraph(here, names.map((n) => ds(n)), { symbolGraph: "fixtures/SampleDS.symbols.json" });
+  const source = readSwiftSource(repo, names.map((n) => ds(n)), {});
+  // signatures are compared without their order (the symbol graph lists inits in its own order)
+  const shape = (r) => JSON.stringify(r, (k, v) => (v instanceof Set ? [...v].sort() : k === "signatures" ? v.map((x) => JSON.stringify(x)).sort() : v));
+  for (const n of names) record(`symbol graph と同じ結果（${n}）`, shape(source[n]) === shape(graph[n]), { source: JSON.parse(shape(source[n])), graph: JSON.parse(shape(graph[n])) });
+  const tag = plain(source.SampleTag.props);
+  record("別のファイルの extension の init（init(_:size:)）も読む", "size" in tag && source.SampleTag.signatures.some((x) => x.requiredPositional === 1), source.SampleTag.signatures);
+  record("public でない init（init(internalOnly:)）は読まない", !("internalOnly" in tag), tag);
+  record("source= のファイルに無い型も、名前で探して読む（SampleChip は別のファイル）", readSwiftSource(repo, [ds("SampleChip", "TagState.swift")], {}).SampleChip.status === "ok");
+  record("source= のファイルが無ければ missing", readSwiftSource(repo, [ds("SampleTag", "Nope.swift")], {}).SampleTag.status === "missing");
+  record("public でない型は no-export", readSwiftSource(repo, [ds("InternalOnly", "TagState.swift")], {}).InternalOnly.status === "no-export");
+
+  const kit = (name) => ({ id: name, file: path.join(repo, "Sources", "SampleKit", "SampleField.swift"), name });
+  const names2 = ["SampleField", "SampleCard", "SampleSecret", "SamplePlatformButton", "SampleConditionalStored", "SampleMacroView", "SampleSubControl", "SampleUIKitControl", "SampleStyled", "SampleExternalAlias", "SampleSize"];
+  const k = readSwiftSource(repo, names2.map(kit), { minimumAccessLevel: "internal" });
+  const sig = (r, first) => r.signatures?.find((x) => x.params[0] === first);
+  const field = sig(k.SampleField, "title") && k.SampleField.signatures.find((x) => x.params.length > 1);
+  record("memberwise init: 保存プロパティの順、let の既定値あり・static・計算プロパティ・引数つきのプロパティラッパー（@Environment）は引数にならない", same(field?.params, ["title", "placeholder", "count", "text", "focused", "observed"]), field);
+  record("memberwise init: 既定値の無いもの（let・@Binding）だけが必須。var の既定値あり・省略可能（?）は省ける", same(field?.required, ["title", "text"]), field);
+  record("extension の init があっても memberwise init は残る", k.SampleField.signatures.length === 2 && same(sig(k.SampleField, "title")?.required, ["title"]), k.SampleField.signatures);
+  record("型の中に init があれば memberwise init は無い", same(plain(k.SampleCard.props), { heading: null, size: ["large", "medium", "small"] }) && k.SampleCard.signatures.length === 1, k.SampleCard);
+  record("private の保存プロパティがあれば memberwise init は private（internal 以上としては無い）", same(plain(k.SampleSecret.props), {}), k.SampleSecret);
+  const memberwisePublic = readSwiftSource(repo, [kit("SampleField")], {}).SampleField;
+  record("memberwise init は internal 以下なので、既定（public）では数えない", same(plain(memberwisePublic.props), {}) || memberwisePublic.status === "no-export", memberwisePublic);
+  record("#if の両方の枝の init を候補にする", k.SamplePlatformButton.signatures.length === 2 && same(plain(k.SamplePlatformButton.props).hover, ["none", "pointer"]), k.SamplePlatformButton);
+  record("#if の中の保存プロパティがあれば memberwise init は判定しない（unresolved）", k.SampleConditionalStored.status === "unresolved" && /#if/.test(k.SampleConditionalStored.reason), k.SampleConditionalStored);
+  record("マクロの付いた型は判定しない（unresolved）", k.SampleMacroView.status === "unresolved" && /マクロ/.test(k.SampleMacroView.reason), k.SampleMacroView);
+  record("同じモジュールのクラスを継承し、指定イニシャライザを書いていないクラスは、親の init（指定・convenience）を受け継ぐ", same(plain(k.SampleSubControl.props), { title: null, style: ["large", "medium", "small"] }) && k.SampleSubControl.signatures.length === 2, k.SampleSubControl);
+  record("別のモジュールのクラスを継承したクラスは判定しない（unresolved）", k.SampleUIKitControl.status === "unresolved", k.SampleUIKitControl);
+  record("準拠したプロトコルの extension の init も候補にする", !!sig(k.SampleStyled, "style") && !!sig(k.SampleStyled, "plain"), k.SampleStyled);
+  record("別のモジュールの型を指す typealias は判定しない（unresolved）", k.SampleExternalAlias.status === "unresolved", k.SampleExternalAlias);
+  record("raw value のある enum には init?(rawValue:) がある", same(k.SampleSize.signatures?.[0]?.required, ["rawValue"]), k.SampleSize);
+
+  // imports: the module names come from Package.swift and Sources/, without a symbol graph
+  const t = (nodeId, imports) => ({ nodeId, run: { runs: [{ exported: { imports } }] } });
+  const imports = checkSwiftImports(repo, [t("1", ["import SwiftUI", "import SampleDS", "import SampleKit"]), t("2", ["import SampleDSS"])], { codeCheck: "swift-source" });
+  record("imports: symbol graph が無くても Package.swift・Sources/ のモジュール名で確かめる", same(Object.keys(imports), ["2"]) && imports["2"].problems[0]?.module === "SampleDSS", imports);
+  const bare = fs.mkdtempSync(path.join(os.tmpdir(), "ds-swift-bare-"));
+  const unknown = checkSwiftImports(bare, [t("1", ["import SwiftUI", "import Anything"])], { codeCheck: "swift-source" });
+  record("imports: モジュール名を知る手がかりが無ければ、要対応にせず参考（import_unresolved）", unknown["1"]?.problems.length === 0 && same(unknown["1"]?.unresolved, ["Anything"]), unknown);
 }
 
 const failed = rows.filter((r) => !r.ok).length;
