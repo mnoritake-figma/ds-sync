@@ -198,8 +198,8 @@ node <skill>/sync/ds-sync.mjs run（作業フォルダ DS_SYNC_HOME の platform
 }
 ```
 
-- 必須のキーは `fileKey`、`platforms`（1 つ以上）、各プラットフォームの `id`・`name`・`repo`・`codeCheck` です（`lib/config.mjs`。無ければ終了コード 2）。`figmaConfig` は、照合では省くと `figma.config.json` を読みますが、`doctor` は書いていないと要対応（終了コード 1）にするので、実質は必須です。`allowlist` は省くと許容リストを読みません。書いた場所にファイルが無いと、照合は空の許容リストとして進み（止まらず、知らせもしない）、`doctor` だけが「許容リストが無い（空として照合する）」と出します。`doctor` は `figmaConfig` のファイルがあるかと `minimumAccessLevel` の値も確かめます。`fileUrl` は確かめませんが、Notion と Issue のリンクに使うので、書かないとリンクが壊れます。
-- `id` は英数字・`_`・`.`・`-`、`repo` は `owner/name` の形にします。`dir` の無いプラットフォームは `run` と `doctor` のたびに確かめ（`lib/checkout.mjs` の `fetchable`）、違えば `run` は終了コード 1、`doctor` は例外で止まります。取ってくるのは GitHub（`https://github.com/<repo>.git`）の `main` に決め打ちです。ブランチを変えるなら `lib/checkout.mjs`（`remoteHead`・`checkoutPlatforms` の ref）を変えます。ホストを変えるなら、ほかにも github.com を決め打ちしている箇所（`lib/checkout.mjs` の `repoUrl`・`gitEnv` の extraheader、`lib/templates.mjs` と `lib/parse-check.mjs` の `source=` が自分のリポジトリかの判定、`lib/issues.mjs`・`scripts/ui-mappings.mjs` の api.github.com）を変えます。
+- 必須のキーは `fileKey`、`platforms`（1 つ以上）、各プラットフォームの `id`・`name`・`repo`・`codeCheck` です（`lib/config.mjs`。無ければ終了コード 2）。`figmaConfig` は省くと `figma.config.json` を読みます（`doctor` もそのファイルを確かめる）。`allowlist` は省くと許容リストを読みません。書いた場所にファイルが無いと、照合は空の許容リストとして進みます（止まらない）。そのとき `check`・`run` は標準出力に `::warning::<名前>: 許容リスト <場所> が … に無いので、空として照合した` と出し、`doctor` は任意の項目として「許容リストが無い（空として照合する。許容したはずの差分も要対応に出る）」と出します（終了コードは変えない）。`doctor` は `figmaConfig` のファイルがあるかと `minimumAccessLevel` の値も確かめます。`fileUrl` は確かめませんが、Notion と Issue のリンクに使うので、書かないとリンクが壊れます。
+- `id` は英数字・`_`・`.`・`-`、`repo` は `owner/name` の形にします。`dir` の無いプラットフォームは `run` と `doctor` のたびに確かめ（`lib/checkout.mjs` の `fetchable`）、違えば `run` は終了コード 2（設定の誤り）で止まり、`doctor` は platforms.json の要対応にします。取ってくるのは GitHub（`https://github.com/<repo>.git`）の `main` に決め打ちです。ブランチを変えるなら `lib/checkout.mjs`（`remoteHead`・`checkoutPlatforms` の ref）を変えます。ホストを変えるなら、ほかにも github.com を決め打ちしている箇所（`lib/checkout.mjs` の `repoUrl`・`gitEnv` の extraheader、`lib/templates.mjs` と `lib/parse-check.mjs` の `source=` が自分のリポジトリかの判定、`lib/issues.mjs`・`scripts/ui-mappings.mjs` の api.github.com）を変えます。
 - `$` で始まるキーはコメントとして読み飛ばします。
 - `codeCheck` は `typescript` か `swift-source` のどちらかです。ほかの値は設定の誤りとして、`doctor` は要対応に、ほかのコマンドは終了コード 2 で止まり、直し方（「`typescript` か `swift-source` にする」）を出します。
 - 各プラットフォームのリポジトリを読む場所は、次の順で決まります（`lib/config.mjs` の `platformDirs`）。
@@ -247,7 +247,7 @@ node <skill>/sync/ds-sync.mjs run（作業フォルダ DS_SYNC_HOME の platform
 - `layers` は、部品ごと・variant ごとに「名前で探せるレイヤー」（インスタンスとテキスト）。フレームの中は探し、入れ子のインスタンスの中には入らない（`layersOf`）。
 - 対象は、公開済みの部品と、公開していなくてもテンプレートが指している部品。`platforms.json` の `skipPages`（既定は Icons）のページの部品は、公開済みの一覧から除く。ただし、テンプレートが指していれば skipPages のページの部品も読み、そのとき公開済みでも `published: false`（Notion の「ライブラリに未公開」）になる。
 - `renamedFrom` は次の snapshot にも引き継ぐ。許容リストの `$renamed` で確認済みにするまで `component_renamed` が出続け、元の名前に戻すと消える。
-- ファイルは変化があったとき（部品の追加・削除、`hash`（名前と property）か `layersHash` の変化）、形式が上がったとき、初回だけ書き直すので、`fetchedAt` は最後に変化があった日時になる。`published`・`key` だけが変わったとき（未公開の部品を公開しただけ）は書き直さないので、check（ファイルを読む）の report では `unpublished` のまま残り、`run` の Notion（取ったばかりの snapshot を使う）とは食い違う。`--from-captures` で作った snapshot には `format`・`layers` が無く、`fetchedAt` は null（レイヤーの判定はしない）。
+- ファイルは変化があったとき（部品の追加・削除、`hash`（名前と property）か `layersHash` の変化）、形式が上がったとき、初回だけ書き直すので、`fetchedAt` は最後に変化があった日時になる。REST で取った snapshot どうしでは、`published`・`key` だけが変わったとき（未公開の部品を公開しただけ）も書き直す（変化としては数えない）。`--from-captures` で作った snapshot には `format`・`layers` が無く、`fetchedAt` は null（レイヤーの判定はしない）。
 
 ### 4.4 `state/report.json`
 
@@ -330,6 +330,7 @@ node <skill>/sync/ds-sync.mjs run（作業フォルダ DS_SYNC_HOME の platform
 終了コード：0 = 正常（`check`・`run` はずれがあっても 0）、1 = `pr-check`・`parse-check`・`run --fail-on-new-drift` の不一致、または実行中の失敗（通信・clone など）、2 = 設定・環境の誤り。2 になるのは次のとき：
 
 - platforms.json が無い・ひな形のまま・必須の項目が無い・`codeCheck` が `typescript` か `swift-source` でない、依存が無い
+- `run` で、`dir` の無いプラットフォームの `id`・`repo` の形が違う
 - `run` で FIGMA_TOKEN が無い・読めない（トークンのファイルを読めない、など）
 - `run` で、同じ作業フォルダの別の run が動いている（ロック `$DS_SYNC_HOME/.run.lock` がある。[9.1](#91-実行のしかた)）、またはロックを取れなかった
 - `notion-setup` の頼み方の誤り（`--parent` が無い・読めない、既に設定済み、NOTION_TOKEN が無い）。stack trace は出さず、理由と直し方だけを出す
@@ -358,7 +359,7 @@ node <skill>/sync/ds-sync.mjs run（作業フォルダ DS_SYNC_HOME の platform
 | `DS_SYNC_BASELINE_REF`・`DS_SYNC_BASELINE_REPO`・`DS_SYNC_BASELINE_PATH` | pr-check | 任意。state を git で管理しているときの、基準の ref・リポジトリ・その中の state の場所（オプションの代わり） |
 | `DS_SYNC_TOKENS_FILE` | すべて・set-tokens.sh | トークンのファイル（既定 `~/.config/ds-sync/tokens.env`。`~` を展開する）。作業フォルダの外に置く（[9.2](#92-トークン個人に紐づかないもの環境変数かファイル)） |
 | `DS_SYNC_LOCK_MAX_HOURS` | run | ロックを「動いている」とみなす時間（既定 6）。開始からこれより経ったロックは、その pid のプロセスがあっても古いとして引き継ぐ（pid の再利用に備える）。照合が 6 時間より長くかかるなら延ばす |
-| `DS_SYNC_STATE_LIMIT` | テンプレートを実行するもの（run・check・pr-check・draft-allowlist.mjs） | 全組み合わせで回す状態数の上限（既定 256。超えたらペアワイズ。0 や数でない値は 256、負の数はそのまま使うので必ずペアワイズになる。起動したときに読む） |
+| `DS_SYNC_STATE_LIMIT` | テンプレートを実行するもの（run・check・pr-check・draft-allowlist.mjs） | 全組み合わせで回す状態数の上限（既定 256。超えたらペアワイズ。0・負の数・数でない値は 256。正の値はそのまま使う。起動したときに読む） |
 | `DS_SYNC_CONFIG` | すべて | 作業フォルダの `platforms.json` の代わりに読む設定ファイル（テスト・別の設定で試すとき） |
 | `DS_SYNC_STATE_DIR` | すべて | 作業フォルダの `state/` の代わりに使う状態のフォルダ（手元の確認で、定期の照合の state を書き換えないため。テスト） |
 
@@ -483,7 +484,7 @@ CI で動かすときだけ使う環境変数は [15](#15-ci-で使う場合の�
 - **Notion**：1 行 = 1 部品（snapshot の部品と report の結果を合わせたもの）。行は `Node ID` の列で見分ける。列は [9.3](#93-notion-に作るデータ項目出し先に-notion-を使うとき)。同期キー（行の内容のハッシュ）が変わった行だけ更新する。人が書く列（担当・メモ）には触らない。Figma からもテンプレートからも消えた部品の行は残る（ゴミ箱に移すのは、解消した `allowlist:` の行だけ）。
 - **Issue**：要対応の部品（`drift`・`orphan`、どの部品にも当たらない許容リストのキーの `allowlist:<キー>` の行）ごとに、そのプラットフォームのリポジトリに 1 件（ラベル `ds-sync`。`--platform <id>` で絞れる）。本文に 2 つの目印を入れる。
   - `<!-- ds-sync:<プラットフォームの id>:<ノード ID か allowlist:キー> -->`：既存の Issue を探す。
-  - `<!-- ds-sync-fingerprint:<fingerprint> -->`：本文にこの指紋が無ければ本文を書き換える。指紋は `hash({ id, Figma の部品の hash, issues })`（`allowlist:` の行は `hash({ key, issues })`）なので、Figma の部品の property の定義が変わるだけでも書き換わる。`orphan` の行には指紋が無いので、`issues` を動かすたびに本文を書き換える。
+  - `<!-- ds-sync-fingerprint:<fingerprint> -->`：本文にこの指紋が無ければ本文を書き換える。指紋は `hash({ id, Figma の部品の hash, issues })`（`allowlist:` の行は `hash({ key, issues })`）なので、Figma の部品の property の定義が変わるだけでも書き換わる。`orphan` の行には指紋が無いので、本文そのものを比べ、変わったとき（名前・テンプレートの場所など）だけ書き換える。
   - 要対応が消えたら（と、`allowlist:` の行が消えたら）コメントを付けて閉じる。report から消えた部品（Figma から消え、テンプレートも無い）の Issue は閉じない。
 - **ui-mappings**：`figma connect publish` は、Figma の画面で手作業で付けた接続を上書きせず警告だけ出す。その警告を読み、部品をまとめて Issue にする（アイコンは `*.figma.batch.json` で見分ける）。
 - **parse-check**：CLI の parse の結果（`figma connect parse` の JSON）と、ds-sync が読んだテンプレートを突き合わせる（公開されるものと照合したものが同じであることの確認）。見るのは、数（テンプレート＋アイコン）、別の Figma ファイルを指していないか、重複、ラベル、言語、パーサーを使わない方式か（`isParserless`）、リンク先のファイルがあるか、実行する JavaScript が同じか、parse の結果に出てこないテンプレートが無いか。1 つでも違えば終了コード 1。
@@ -606,7 +607,7 @@ node <skill>/sync/ds-sync.mjs run               # 変化があれば照合し、
 | git | 2.31 以上か（`CHECKOUT_TOKEN` を引数ではなく環境変数で git に渡すため。[9.2](#92-トークン個人に紐づかないもの環境変数かファイル)） |
 | 場所の環境変数 | `DS_SYNC_HOME`・`DS_SYNC_CONFIG`・`DS_SYNC_STATE_DIR`・`DS_SYNC_TOKENS_FILE` が相対パスなら要対応（絶対パスか `~` にする。[5](#5-コマンドと環境変数)） |
 | 作業フォルダ | `DS_SYNC_HOME`（既定 `~/ds-sync`）があるか。無ければ作り方（`mkdir -p ~/ds-sync && cp <skill>/sync/platforms.example.json ~/ds-sync/platforms.json`）を出す |
-| platforms.json | あるか、ひな形の値が残っていないか、必須の項目（fileKey・各プラットフォームの id・name・repo・figmaConfig・codeCheck）、`codeCheck` が `typescript` か `swift-source` か、`minimumAccessLevel` が Swift のアクセスレベルか |
+| platforms.json | あるか、ひな形の値が残っていないか、必須の項目（fileKey・各プラットフォームの id・name・repo・codeCheck）、`dir` の無いプラットフォームの `id`・`repo` の形、`codeCheck` が `typescript` か `swift-source` か、`minimumAccessLevel` が Swift のアクセスレベルか |
 | 依存 | `npm ci --prefix <skill>/sync` で入るもの（@figma/code-connect・typescript・tree-sitter・tree-sitter-swift） |
 | 各リポジトリ | `--repo`・`dir`・`.platforms/<id>` のどれかが手元にあるか。あれば figma.config.json・許容リスト・（TypeScript なら）node_modules。無ければ `git ls-remote` で取得できるか |
 | トークン | FIGMA_TOKEN（必須）があるか、どこから読んだか（環境変数／ファイル）。無ければ set-tokens.sh の実行のしかたを出す。トークンのファイルを本人以外が読める（ファイルかフォルダにグループ・その他の読み取り権限がある）・持ち主が本人でない・作業フォルダの中にあるときは要対応（直し方 `chmod 600`・`chmod 700`）。ファイルがあっても読めないときはその旨。Notion はトークンとデータソースの ID（環境変数か platforms.json）の両方があるか、両方ないか（片方だけなら直し方：set-tokens.sh か notion-setup）。CHECKOUT_TOKEN・DS_SYNC_GITHUB_TOKEN は有無だけ |
@@ -691,7 +692,7 @@ bash <skill>/sync/scripts/set-tokens.sh --delete NOTION_TOKEN   # ファイル�
 | `FIGMA_TOKEN` | Figma のプランアクセストークン（REST API 用、読み取り：`file_content:read`・`library_content:read`） | run・poll・snapshot・doctor | 必須 |
 | `NOTION_TOKEN` | Notion の内部インテグレーションのトークン（https://www.notion.so/profile/integrations で作る。機能：コンテンツを読む・更新する・挿入する） | run・notion・notion-setup・doctor | Notion を使うとき（無ければ書かない） |
 | `DS_SYNC_GITHUB_TOKEN` | 各リポジトリの Issues: Read and write（`GITHUB_TOKEN` でもよい） | issues・ui-mappings | Issue を使うとき（無ければ何もしない） |
-| `CHECKOUT_TOKEN` | private リポジトリの Contents: Read | run・checkout-platforms・doctor（ls-remote） | 任意（無ければ `GITHUB_TOKEN`、それも無ければ git の設定（手元の認証）のまま。予約実行で止まらないよう、パスワードの入力は待たずに失敗する） |
+| `CHECKOUT_TOKEN` | private リポジトリの Contents: Read | run・checkout-platforms・doctor（ls-remote） | 任意（無ければ `GITHUB_TOKEN`、それも無ければ git の設定（手元の認証）のまま。照合を動かすユーザーの git が HTTPS でそのリポジトリを読めるなら要らない。予約実行で止まらないよう、パスワードの入力は待たずに失敗する）。`doctor` の `git ls-remote` は環境変数の `CHECKOUT_TOKEN` だけを使い、トークンのファイルの値は使わない（`run`・`checkout-platforms.mjs` はファイルの値も使う） |
 | `FIGMA_ACCESS_TOKEN` | Figma のプランアクセストークン（Figma CLI 用。Code Connect の公開・取り消し） | 各リポジトリでの `figma connect publish`（ds-sync の外。set-tokens.sh・トークンのファイルの対象外） | 公開する人・環境 |
 
 Notion のデータソースの ID（`NOTION_DATA_SOURCE_ID`）は秘密ではないので、トークンとは別に、`notion-setup` が `platforms.json` の `notion.dataSourceId` に書きます（環境変数があればそちらが優先）。

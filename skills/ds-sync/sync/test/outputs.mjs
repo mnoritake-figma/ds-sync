@@ -156,6 +156,37 @@ await scenario("Issue: 要対応の部品ごとに起票し、同じ不一致で
   );
 });
 
+await scenario("Issue: 指紋の無い行（orphan）は、本文が同じなら動かすたびに書き換えず、変われば（テンプレートの場所など）書き換える", async () => {
+  const { syncIssues } = await import("../lib/issues.mjs");
+  const orphan = { platforms: { fixture: { ...result, results: { "8:8": { name: "Gone", status: "orphan", template: "src/Gone.figma.ts", issues: [{ kind: "orphan" }] } } } } };
+  const issues = [];
+  let patches = 0;
+  await withFetch(
+    async (url, init) => {
+      const { pathname } = new URL(url);
+      if (init.method === "GET") return new Response(JSON.stringify(issues.filter((i) => i.state === "open")), { status: 200 });
+      if (init.method === "POST" && pathname.endsWith("/issues")) issues.push({ number: issues.length + 1, state: "open", ...JSON.parse(init.body) });
+      if (init.method === "PATCH") (patches++, Object.assign(issues[Number(pathname.split("/").pop()) - 1], JSON.parse(init.body)));
+      return new Response("{}", { status: 200 });
+    },
+    { DS_SYNC_GITHUB_TOKEN: "test" },
+    async () => {
+      await syncIssues({ config, report: orphan });
+      assert.equal(issues.length, 1);
+      assert.match(issues[0].body, /<!-- ds-sync-fingerprint: -->/);
+      await syncIssues({ config, report: orphan });
+      await syncIssues({ config, report: orphan });
+      assert.equal(issues.length, 1);
+      assert.equal(patches, 0, "同じ orphan の Issue を書き換えた");
+      const moved = clone(orphan);
+      moved.platforms.fixture.results["8:8"].template = "src/moved/Gone.figma.ts";
+      await syncIssues({ config, report: moved });
+      assert.equal(patches, 1, "テンプレートの場所が変われば書き換える");
+      assert.match(issues[0].body, /src\/moved\/Gone\.figma\.ts/);
+    },
+  );
+});
+
 await scenario("REST: 未公開でもテンプレートが指す部品は読み、ノードが無いものだけを落とす", async () => {
   const { fetchSnapshot } = await import("../lib/figma.mjs");
   const set = (name, props) => ({ type: "COMPONENT_SET", name, componentPropertyDefinitions: props });

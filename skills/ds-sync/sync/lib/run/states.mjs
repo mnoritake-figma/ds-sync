@@ -16,7 +16,8 @@
 // on at once (Has Label ∧ Has Description ∧ Description ≠ ""), which pairs alone do not reach.
 
 // DS_SYNC_STATE_LIMIT overrides it (e.g. to compare the covering set with every combination).
-export const STATE_LIMIT = Number(process.env.DS_SYNC_STATE_LIMIT) || 256;
+const givenLimit = Number(process.env.DS_SYNC_STATE_LIMIT);
+export const STATE_LIMIT = givenLimit > 0 ? givenLimit : 256;
 
 /** Dimensions of the selected component: [{ key, prop, values }] in a stable order. */
 export function figmaDimensions(defs) {

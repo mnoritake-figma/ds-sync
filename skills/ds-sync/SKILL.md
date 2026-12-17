@@ -184,7 +184,7 @@ description: Figma のライブラリの部品・Code Connect のテンプレー
      `fileUrl` は `https://www.figma.com/design/<fileKey>`。照合から外すページ（既定 `["Icons"]`）。
    - プラットフォームごとに：GitHub のリポジトリ（`owner/name`）、表示名（Notion の列名になる）、コードの読み方
      （React・React Native は `typescript`、SwiftUI は `swift-source`）、`figma.config.json` の場所、
-     許容リストの場所（既定 `ds-sync.allow.json`）。SwiftUI でアプリの中の部品（public でない init）を読むなら
+     許容リストの場所（各リポジトリに実際にある場所。例 `ds-sync.allow.json`。書かないと許容リストを読まず、場所が違うと空として照合する）。SwiftUI でアプリの中の部品（public でない init）を読むなら
      `minimumAccessLevel`（例 `internal`）。
      手元に clone してあるものを使うなら `dir`。使わないプラットフォームはひな形から消す。
    - `<…>` が残っていないことを確かめる（残っていると ds-sync は止まる）。
