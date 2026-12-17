@@ -642,7 +642,8 @@ ds-sync は、**列がそろったデータベースがすでにある**前提�
 | `test/run-templates.mjs` | fixture（`test/fixtures/run-repo`、REST の応答の形の `rest-nodes.json`）で、テンプレートの書き方・判定の種類・許容リスト・ラチェット・PR の基準の読み方・入れ子のレイヤー・imports・改名・設定ファイルが無い／ひな形のままのときの止まり方を確かめる |
 | `test/outputs.mjs` | ネットワークを使わずに（fetch を差し替えて）、Figma REST（snapshot・短い間隔の確認・`skipPages`）、Notion の行（9.3 の列・同期キー）、Issue の起票・更新・クローズ、公開ログの読み取りを確かめる |
 | `test/swift-code.mjs` | Swift の symbol graph の読み取り（fixture の `SampleDS.symbols.json`） |
-| `test/commands.mjs` | `doctor`（設定・依存・環境変数・通信の見分け・各リポジトリ）と `run`（初回は全部見る・変化が無ければ止まる・`--full`・Figma の公開や commit の変化・増えたずれと解消したずれ・Notion・終了コード）。fetch と git を差し替え、状態は一時フォルダに書く。トークンの値が出力に出ないことも確かめる |
+| `test/commands.mjs` | `doctor`（設定・依存・環境変数・通信の見分け・各リポジトリ）と `run`（初回は全部見る・変化が無ければ止まる・`--full`・Figma の公開や commit の変化・増えたずれと解消したずれ・Notion・終了コード）。fetch と git を差し替え、状態は一時フォルダに書く。トークンの値が出力に出ないことも確かめる。`notion`・`issues` をコマンドとして呼び、読み込めることも確かめる |
+| `test/checkout.mjs` | 各リポジトリの取得（git を差し替える）：成功したら置き換わる・失敗しても前回の取得分が残る・`--pair-branch`、git の認証（パスワードの入力を待たない、`CHECKOUT_TOKEN` を `GITHUB_TOKEN` より先に使う、トークンを平文で引数に出さない） |
 
 ルールを変えたら、**直す前のコードで落ち、直した後で通る**テストを必ず足してください。
 

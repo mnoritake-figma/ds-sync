@@ -26,7 +26,7 @@ description: Figma のライブラリの部品・Code Connect のテンプレー
 
 ## 前提
 
-- macOS で動かす。Swift を照合する場合は Xcode も要る。
+- macOS で動かす。Swift を照合する場合は Xcode と jq も要る（symbol graph を作るスクリプトが使う）。
 - Node.js 20 以上。照合役のリポジトリのルートで作業する（`sync/` がある場所）。
 - Swift のコードは、Swift のリポジトリに commit された symbol graph から読む。Swift の部品の公開 API を
   変えたときは、Swift のリポジトリで symbol graph を作るスクリプトを実行して作り直してから照合する
